@@ -243,3 +243,21 @@ def test_comparison_amounts_are_rounded_for_display():
         ]})
     assert "18.41 g" in answer and "3.89 g more protein" in answer
     assert "18.4062" not in answer
+
+
+def test_map_locate_places_question_among_nearest_foods(monkeypatch, tmp_path):
+    from rag import embedding_map
+
+    coords = tmp_path / "coords.json"
+    coords.write_text('{"1": [100, 100], "2": [300, 100], "3": [900, 900]}')
+    monkeypatch.setattr(embedding_map, "COORDS_PATH", coords)
+    monkeypatch.setattr(embedding_map, "_coords", None)
+    monkeypatch.setattr(embedding_map, "_get_model", lambda: SimpleNamespace(encode=lambda q: SimpleNamespace(tolist=lambda: [0.0])))
+    monkeypatch.setattr(embedding_map, "_get_collection", lambda: SimpleNamespace(query=lambda **kw: {
+        "ids": [["1", "2", "3"]],
+        "documents": [[_doc(1, "A"), _doc(2, "B"), _doc(3, "C")]],
+        "distances": [[0.2, 0.2, 1.6]],          # similarities 0.9, 0.9, 0.2
+    }))
+    placed = embedding_map.locate("anything")
+    assert [n["name"] for n in placed["neighbours"]] == ["A", "B", "C"]
+    assert 195 < placed["x"] < 210 and placed["y"] < 110      # between A and B; C barely counts

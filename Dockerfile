@@ -21,6 +21,7 @@ COPY backend/ ./backend/
 COPY rag/ ./rag/
 COPY graph/ ./graph/
 COPY data/chroma_db/ ./data/chroma_db/
+COPY data/derived/ ./data/derived/
 
 EXPOSE 8000
 

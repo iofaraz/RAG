@@ -19,7 +19,13 @@ os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
 from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 
-from backend.schemas.query import QueryRequest, QueryResponse, Source  # noqa: E402
+from backend.schemas.query import (  # noqa: E402
+    MapLocateRequest,
+    MapLocateResponse,
+    QueryRequest,
+    QueryResponse,
+    Source,
+)
 from backend.services.rag import answer_query  # noqa: E402
 from rag.llm_client import LLMRequestTimeout, LLMServiceError  # noqa: E402
 
@@ -99,6 +105,22 @@ app.add_middleware(
 @app.get("/health")
 def health_check():
     return {"status": "ok", "service": "nutrition-rag-backend", "components": dict(_status)}
+
+
+# --- Embedding map: place a question among its nearest foods (website) ---
+@app.post("/api/map/locate", response_model=MapLocateResponse)
+async def map_locate(body: MapLocateRequest):
+    from rag.embedding_map import MapUnavailable, locate
+
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(locate, body.query), timeout=10)
+    except MapUnavailable as exc:
+        raise HTTPException(status_code=503, detail="The embedding map is not available on this server.") from exc
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="Placing the question took too long.") from exc
+    except Exception as exc:
+        logger.exception("Map locate failed")
+        raise HTTPException(status_code=502, detail="Could not place the question on the map.") from exc
 
 
 # --- Main query endpoint: the heart of the API ---
