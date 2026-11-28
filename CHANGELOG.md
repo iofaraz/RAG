@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.3.0 — interactive website (2026-11-28)
+- Rebuilt the home page `/` as a warm, colourful, interaction-first site
+  (espresso / cream / tomato / saffron palette, Fraunces + Inter Tight, drawn
+  SVG food stickers, grain texture). The earlier dark "blueprint" page was
+  replaced. No new npm packages; physics, canvas and SVG are hand-written and
+  the graph and map scenes load lazily.
+  - The plate: 40 real foods float, dodge the cursor and can be dragged or
+    thrown onto a plate; live spring gauges sum the real per-100 g USDA values.
+    Tap or Enter/Space also work; throw foods off the plate to clear it.
+  - Ask live: the typed question really calls `/api/query`; words burst apart,
+    two lanes (by meaning, by links) race, then the returned intent, entities
+    and source foods drop in with real values, FDC ids, the measured latency
+    and the answer origin. "Under the hood" shows the raw request/response.
+    A playful offline state appears when the backend is down.
+  - Touchable graph: goals, nutrients and foods as draggable, flingable nodes
+    on elastic links; picking a goal pulls in its nutrients and the foods
+    richest in them (multi-hop), values on hover.
+  - Map of 13,694 foods: pan, zoom (wheel after clicking in, ctrl-wheel,
+    pinch, buttons, keys), hover names, fly to clusters, and drop a question
+    with `POST /api/map/locate` as a pin with lines to its neighbours.
+  - Catch the fib: five rounds of a clearly marked fake chatbot sentence built
+    from real records with perturbed numbers; NutriX stamps each number
+    against the record.
+  - Outro with animated counters, draggable team stickers, stack badges and a
+    button that wipes into the chat.
+  - Fourth wall: eyes that follow the cursor, time-aware greeting, tab title
+    and favicon change when you leave, idle peek with a question, selecting a
+    food name pops a real fact card, scroll-speed skew, fork and magnifier
+    cursors, `?` shortcut sheet, arrow-key scene navigation, Konami code,
+    console message, optional sound (off by default).
+  - Respects "reduce motion" (calm static layout), keyboard accessible,
+    phone layout.
+- `/chat` restyled in the same brand (cream paper, display type, sticker-style
+  answer cards, answer-origin badges, source cards with comparison gauges,
+  restyled tables); behaviour is unchanged.
+- `askRaw()` in `frontend/src/services/api.js` returns the untouched API
+  response plus timing for the home page. The backend API is unchanged.
+
+## 1.2.0 (2026-11-28)
+- `POST /api/map/locate` places a question among its nearest foods on the
+  embedding map.
+- New scripts: `python -m rag.build_embedding_map` (reads vectors straight from
+  the Chroma files) and `python -m graph.export_site_graph`.
+- The chat moved to `/chat`; `/chat?q=...` asks the question on arrival.
+
 ## 1.1.2 (2026-11-28)
 - Comparisons choose a representative record per food: values recorded for
   the compared nutrients, the plain food rather than a dish or variant, raw /
