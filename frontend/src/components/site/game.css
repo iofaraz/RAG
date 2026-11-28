@@ -1,0 +1,212 @@
+/* ---------- scene 5: catch the fib ---------- */
+.nx-game {
+  display: flex;
+  align-items: center;
+}
+.nx-game-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.4fr);
+  gap: clamp(24px, 5vw, 80px);
+  align-items: center;
+  width: 100%;
+  max-width: 1300px;
+  margin: 0 auto;
+}
+.nx-rounds {
+  display: flex;
+  gap: 8px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.nx-rounds li {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 3px solid var(--espresso);
+  transition: background 0.3s, transform 0.3s;
+}
+.nx-rounds li[data-state="done"] {
+  background: var(--espresso);
+}
+.nx-rounds li[data-state="now"] {
+  background: var(--tomato);
+  transform: scale(1.25);
+}
+.nx-score {
+  margin: 14px 0 0;
+  font-size: clamp(56px, 7vw, 96px);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.nx-score small {
+  font-size: 0.4em;
+  opacity: 0.6;
+}
+.nx-game-card {
+  position: relative;
+  min-height: 380px;
+  padding: clamp(26px, 3vw, 44px);
+  padding-top: clamp(44px, 4vw, 56px);
+  border-radius: 36px;
+  background: var(--espresso);
+  color: var(--cream);
+  box-shadow: 0 12px 0 rgba(26, 8, 5, 0.18);
+}
+.nx-game-card .nx-live-idle {
+  margin: 0;
+  color: var(--cream);
+}
+.nx-fake {
+  position: absolute;
+  top: -16px;
+  right: 28px;
+  background: var(--tomato);
+  box-shadow: 0 4px 0 var(--cream);
+  font-size: 15px;
+}
+.nx-bubble {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+}
+.nx-bubble-food {
+  flex: none;
+  margin-top: 4px;
+}
+.nx-bubble p {
+  margin: 0;
+  font: 500 clamp(20px, 2.4vw, 30px) / 2.25 var(--font-sans-src), sans-serif;
+}
+.nx-bubble b {
+  font: italic 500 1.2em / 1 var(--font-display), serif;
+  color: var(--saffron);
+}
+.nx-claim-wrap {
+  position: relative;
+  white-space: normal;
+}
+.nx-claim {
+  padding: 1px 10px;
+  border: 2px dashed rgba(246, 234, 214, 0.5);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--citrus);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.2s, border-color 0.2s;
+}
+.nx-claim:disabled {
+  cursor: default;
+}
+.nx-claim:not(:disabled):hover {
+  background: rgba(255, 225, 77, 0.18);
+  transform: rotate(-1.5deg);
+}
+.nx-claim[data-sus="1"] {
+  border-style: solid;
+  border-color: var(--tomato);
+  background: rgba(255, 74, 43, 0.22);
+  text-decoration: underline wavy var(--tomato);
+  text-underline-offset: 6px;
+}
+.nx-claim[data-result="fake"] {
+  color: #ff8a73;
+  text-decoration: line-through;
+  border-color: var(--tomato);
+}
+.nx-claim[data-result="real"] {
+  color: var(--leaf);
+  text-decoration: none;
+  border-style: solid;
+  border-color: var(--leaf);
+  background: rgba(60, 207, 110, 0.12);
+}
+.nx-stamp {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  z-index: 3;
+  transform: translateX(-50%) rotate(-4deg);
+  margin-top: -14px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  font: 800 12px / 1.2 var(--font-sans-src), sans-serif;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  animation: nx-stamp 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+.nx-stamp[data-kind="real"] {
+  background: var(--leaf);
+  color: var(--espresso);
+}
+.nx-stamp[data-kind="fake"] {
+  background: var(--tomato);
+  color: var(--espresso);
+}
+@keyframes nx-stamp {
+  from {
+    transform: translateX(-50%) rotate(-14deg) scale(3);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(-50%) rotate(-4deg) scale(1);
+    opacity: 1;
+  }
+}
+.nx-game-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 44px;
+}
+.nx-game-actions .nx-btn,
+.nx-final .nx-btn {
+  border-color: var(--cream);
+  background: var(--cream);
+  color: var(--espresso);
+}
+.nx-game-actions .nx-btn:hover,
+.nx-final .nx-btn:hover {
+  background: var(--citrus);
+}
+.nx-final {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.nx-final-score {
+  margin: 0;
+  font-size: clamp(90px, 12vw, 170px);
+  line-height: 0.9;
+  color: var(--citrus);
+}
+.nx-final-score small {
+  font-size: 0.35em;
+  color: var(--muted-dark);
+}
+.nx-final-verdict {
+  margin: 0;
+  font-size: clamp(30px, 4vw, 54px);
+  font-style: italic;
+}
+.nx-final .nx-sub {
+  margin: 4px 0 14px;
+}
+
+@media (max-width: 859px) {
+  .nx-game-grid {
+    grid-template-columns: 1fr;
+  }
+  .nx-bubble {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .nx-bubble p {
+    line-height: 1.9;
+  }
+}

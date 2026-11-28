@@ -1,0 +1,206 @@
+/* ---------- fourth wall ---------- */
+.nx-peek {
+  position: fixed;
+  z-index: 70;
+  left: 16px;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  transform: translateY(110%);
+  transition: transform 0.7s cubic-bezier(0.3, 1.5, 0.5, 1);
+  pointer-events: none;
+}
+.nx-peek[data-show="1"] {
+  transform: none;
+  pointer-events: auto;
+}
+.nx-peek-bubble {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  max-width: 260px;
+  margin-bottom: 40px;
+  padding: 12px 34px 14px 16px;
+  border-radius: 20px 20px 20px 4px;
+  background: var(--cream);
+  color: var(--espresso);
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35);
+}
+.nx-peek-bubble p {
+  margin: 0;
+  font-size: 24px;
+  font-style: italic;
+  line-height: 1;
+}
+.nx-peek-bubble a {
+  color: var(--espresso);
+  font: 700 14px / 1.3 var(--font-sans-src), sans-serif;
+  text-decoration-color: var(--tomato);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.nx-peek-bubble button {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--espresso);
+  font-size: 20px;
+  cursor: pointer;
+}
+.nx-fact {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  gap: 12px;
+  width: 240px;
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--cream);
+  color: var(--espresso);
+  box-shadow: 0 8px 0 rgba(0, 0, 0, 0.3);
+  animation: nx-pop 0.35s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+.nx-fact b {
+  display: block;
+  font-size: 18px;
+  font-style: italic;
+  line-height: 1.1;
+}
+.nx-fact dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 10px;
+  margin: 6px 0 4px;
+}
+.nx-fact dl div {
+  display: grid;
+}
+.nx-fact dt {
+  font-size: 10px;
+  color: var(--muted-light);
+}
+.nx-fact dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+.nx-fact small {
+  font-size: 10px;
+  color: var(--muted-light);
+}
+.nx-help {
+  position: fixed;
+  z-index: 60;
+  right: 16px;
+  bottom: 16px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  background: var(--espresso);
+  color: var(--cream);
+  font: 700 18px / 1 var(--font-sans-src), sans-serif;
+  cursor: pointer;
+  transition: transform 0.2s;
+}
+.nx-help:hover {
+  transform: rotate(-12deg) scale(1.1);
+  background: var(--citrus);
+  color: var(--espresso);
+}
+.nx-sheet-back {
+  position: fixed;
+  z-index: 150;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(26, 8, 5, 0.7);
+  backdrop-filter: blur(6px);
+}
+.nx-sheet {
+  width: min(100%, 460px);
+  padding: 28px;
+  border-radius: 28px;
+  background: var(--cream);
+  color: var(--espresso);
+  box-shadow: 0 10px 0 rgba(0, 0, 0, 0.35);
+}
+.nx-sheet h2 {
+  margin: 0 0 14px;
+  font-size: 44px;
+  font-style: italic;
+  line-height: 1;
+}
+.nx-sheet dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.nx-sheet dl div {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 10px;
+  align-items: center;
+}
+.nx-sheet dt {
+  justify-self: start;
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: var(--espresso);
+  color: var(--citrus);
+  font: 700 13px / 1.3 var(--font-sans-src), sans-serif;
+}
+.nx-sheet dd {
+  margin: 0;
+  font-size: 15px;
+}
+.nx-sheet-egg {
+  margin: 16px 0;
+  font-style: italic;
+  opacity: 0.7;
+}
+.nx-confetti {
+  position: fixed;
+  z-index: 120;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.nx-confetti span {
+  position: absolute;
+  top: -60px;
+  animation: nx-fall linear both;
+}
+@keyframes nx-fall {
+  to {
+    transform: translateY(115vh) rotate(540deg);
+  }
+}
+
+/* custom cursors: a fork over foods */
+.nx-food {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M9 2v9c0 3 2 4 3 4v15M9 2v8M15 2v8M21 2v9c0 3-2 4-3 4' fill='none' stroke='%231a0805' stroke-width='5' stroke-linecap='round' stroke-linejoin='round' transform='rotate(-25 16 16)'/%3E%3Cpath d='M9 2v9c0 3 2 4 3 4v15M9 2v8M15 2v8M21 2v9c0 3-2 4-3 4' fill='none' stroke='%23fff6e6' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' transform='rotate(-25 16 16)'/%3E%3C/svg%3E") 6 4, grab;
+}
+
+/* scroll velocity wobble on big type */
+.nx-h2,
+.nx-big b {
+  transform: skewX(var(--skew, 0deg));
+  transform-origin: left bottom;
+}
+
+@media (max-width: 759px) {
+  .nx-peek-bubble {
+    max-width: 200px;
+  }
+  .nx-help {
+    display: none;
+  }
+}

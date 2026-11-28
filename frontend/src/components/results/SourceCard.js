@@ -1,63 +1,63 @@
-import Badge from "@/components/ui/Badge";
-import NutrientStat from "./NutrientStat";
 import { NUTRIENTS, SECONDARY_ORDER, formatFoodType, formatValue } from "@/lib/utils";
 
-export default function SourceCard({ source, rank, focusNutrient }) {
-  const {
-    food_name,
-    name,
-    food_id,
-    food_type,
-    nutrition = {},
-    detail,
-    score,
-  } = source;
-  const displayName = food_name ?? name ?? "Nutrition source";
+const ACCENTS = ["#ff4a2b", "#ffb21f", "#ff5aa5", "#b98cff", "#ffe14d", "#3ccf6e"];
 
-  const primaryKey =
-    focusNutrient && nutrition[focusNutrient] != null ? focusNutrient : null;
-  const secondaryKeys = SECONDARY_ORDER.filter(
-    (key) => key !== primaryKey && nutrition[key] != null,
-  ).slice(0, primaryKey ? 3 : 4);
+// `maxes` = the largest value of each nutrient among all records shown, so the mini gauges compare the cards.
+export default function SourceCard({ source, rank, focusNutrient, maxes = {} }) {
+  const { food_name, name, food_id, food_type, nutrition = {}, detail, score } = source;
+  const displayName = food_name ?? name ?? "Nutrition source";
+  const accent = ACCENTS[(rank - 1) % ACCENTS.length];
+
+  const primaryKey = focusNutrient && nutrition[focusNutrient] != null ? focusNutrient : null;
+  const secondaryKeys = SECONDARY_ORDER.filter((key) => key !== primaryKey && nutrition[key] != null).slice(0, primaryKey ? 3 : 4);
   const primary = primaryKey ? NUTRIENTS[primaryKey] : null;
+  const bar = (key) => {
+    const max = maxes[key];
+    return max ? Math.max(0.04, Math.min(1, Number(nutrition[key]) / max)) : 0;
+  };
 
   return (
-    <li className="flex min-w-0 flex-col rounded-2xl border border-line bg-white p-4 shadow-[0_8px_26px_-24px_rgba(25,59,50,0.45)] sm:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="min-w-0 break-words text-sm font-semibold leading-6 text-ink">{displayName}</h3>
-        <span className="shrink-0 rounded-full bg-mint px-2 py-1 text-[11px] font-semibold tabular-nums text-brand">{rank}</span>
+    <li className="nc-src" style={{ "--c": accent, "--i": rank - 1 }}>
+      <div className="nc-src-top">
+        <h4>{displayName}</h4>
+        <span className="nc-rank">{rank}</span>
       </div>
 
       {(food_type || food_id != null) && (
-        <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-          {food_type && <Badge>{formatFoodType(food_type)}</Badge>}
-          {food_id != null && <span>FDC ID {food_id}</span>}
+        <p className="nc-src-meta">
+          {food_type && <span className="nc-tag">{formatFoodType(food_type)}</span>}
+          {food_id != null && <span>FDC {food_id}</span>}
+          {score != null && <span title="Semantic similarity between the question and this record (0 to 1)">match {Number(score).toFixed(2)}</span>}
         </p>
       )}
 
-      {detail && <p className="mt-3 rounded-xl bg-[#f7f8f4] px-3 py-2.5 text-sm leading-6 text-[#52685c]">{detail}</p>}
-      {score != null && (
-        <p className="mt-2 text-xs text-muted" title="Semantic similarity between the question and this record (0–1)">
-          Similarity: {Number(score).toFixed(2)}
-        </p>
-      )}
+      {detail && <p className="nc-detail">{detail}</p>}
 
       {primary && (
-        <div className="mt-4 rounded-xl border border-[#dce8dd] bg-mint/50 px-3.5 py-3">
-          <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted">
-            {primary.label}
-          </p>
-          <p className="text-2xl font-semibold tabular-nums text-ink">
+        <div className="nc-focus">
+          <span className="nc-focus-name">{primary.label}</span>
+          <span className="nc-focus-val">
             {formatValue(nutrition[primaryKey])}
-            <span className="ml-1 text-sm font-normal text-muted">{primary.unit}</span>
-          </p>
+            <small>{primary.unit}</small>
+          </span>
+          <span className="nc-bar" aria-hidden="true">
+            <i style={{ width: `${bar(primaryKey) * 100}%` }} />
+          </span>
         </div>
       )}
 
       {secondaryKeys.length > 0 && (
-        <dl className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-3 border-t border-line pt-3">
+        <dl className="nc-gauges">
           {secondaryKeys.map((key) => (
-            <NutrientStat key={key} nutrientKey={key} value={nutrition[key]} />
+            <div key={key} className="nc-gauge">
+              <dt>{NUTRIENTS[key].label}</dt>
+              <dd>
+                {formatValue(nutrition[key])} {NUTRIENTS[key].unit}
+              </dd>
+              <span className="nc-bar" aria-hidden="true">
+                <i style={{ width: `${bar(key) * 100}%` }} />
+              </span>
+            </div>
           ))}
         </dl>
       )}

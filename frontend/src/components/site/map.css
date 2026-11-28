@@ -1,0 +1,240 @@
+/* ---------- scene 4: the map ---------- */
+.nx-map-scene {
+  min-height: max(100svh, 700px);
+  padding: 0;
+  background: var(--espresso);
+}
+.nx-map-wrap {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 55% 50%, #3d160d 0%, #240b06 45%, #1a0805 75%);
+}
+.nx-map-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Ccircle cx='13' cy='13' r='8' fill='none' stroke='%23fff6e6' stroke-width='3'/%3E%3Cpath d='M19 19l9 9' stroke='%23fff6e6' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E") 13 13, crosshair;
+  touch-action: none;
+  outline-offset: -4px;
+}
+.nx-map-head {
+  position: absolute;
+  z-index: 4;
+  top: clamp(72px, 11vh, 120px);
+  left: clamp(16px, 4vw, 64px);
+  pointer-events: none;
+}
+.nx-map-head .nx-h2 {
+  max-width: 9ch;
+  text-shadow: 0 2px 24px #1a0805;
+}
+.nx-map-head .nx-sub {
+  text-shadow: 0 2px 12px #1a0805;
+}
+.nx-cluster {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(26, 8, 5, 0.55);
+  color: var(--c);
+  font-size: clamp(15px, 1.7vw, 24px);
+  font-style: italic;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity 0.3s, scale 0.2s;
+  will-change: transform;
+}
+.nx-cluster:hover {
+  scale: 1.12;
+}
+.nx-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  pointer-events: none;
+  will-change: transform;
+}
+.nx-pin svg {
+  display: block;
+  margin: -52px 0 0 -20px;
+  filter: drop-shadow(0 6px 4px rgba(0, 0, 0, 0.5));
+}
+.nx-pin-q {
+  position: absolute;
+  left: 0;
+  bottom: 56px;
+  transform: translateX(-50%);
+  max-width: 260px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--citrus);
+  color: var(--espresso);
+  font: 700 13px / 1.2 var(--font-sans-src), sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nx-neigh {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(26, 8, 5, 0.85);
+  border: 1.5px solid var(--citrus);
+  color: var(--cream);
+  font: 600 11px / 1.2 var(--font-sans-src), sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.4s;
+  will-change: transform;
+}
+.nx-neigh i {
+  margin-left: 6px;
+  font-style: normal;
+  color: var(--citrus);
+}
+.nx-map-tip {
+  position: absolute;
+  z-index: 6;
+  max-width: 250px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--cream);
+  color: var(--espresso);
+  font: 600 13px / 1.25 var(--font-sans-src), sans-serif;
+  pointer-events: none;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.3);
+}
+.nx-map-ctl {
+  position: absolute;
+  z-index: 5;
+  right: clamp(12px, 2vw, 28px);
+  top: 50%;
+  display: grid;
+  gap: 8px;
+  transform: translateY(-50%);
+}
+.nx-map-ctl button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid var(--cream);
+  background: rgba(26, 8, 5, 0.7);
+  color: var(--cream);
+  font: 700 22px / 1 var(--font-sans-src), sans-serif;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.nx-map-ctl button:hover {
+  background: var(--citrus);
+  color: var(--espresso);
+}
+.nx-map-hint {
+  position: absolute;
+  z-index: 4;
+  right: clamp(70px, 8vw, 120px);
+  top: 50%;
+  margin: 0;
+  color: var(--citrus);
+  font-size: 22px;
+  font-style: italic;
+  pointer-events: none;
+  animation: nx-wiggle 2.4s ease-in-out infinite;
+}
+.nx-map-drop {
+  position: absolute;
+  z-index: 7;
+  left: 50%;
+  bottom: clamp(16px, 4vh, 40px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: min(92vw, 640px);
+  padding: 6px 6px 6px 22px;
+  border-radius: 999px;
+  background: var(--cream);
+  color: var(--espresso);
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.4);
+}
+.nx-map-drop:focus-within {
+  outline: 3px solid var(--citrus);
+  outline-offset: 3px;
+}
+.nx-map-drop input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: 500 17px / 1 var(--font-sans-src), sans-serif;
+  outline: none;
+}
+.nx-map-drop input::placeholder {
+  color: var(--muted-light);
+}
+.nx-map-drop button {
+  min-height: 44px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--tomato);
+  color: var(--espresso);
+  font: 700 16px / 1 var(--font-sans-src), sans-serif;
+  cursor: pointer;
+}
+.nx-map-drop button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.nx-map-err {
+  flex-basis: 100%;
+  padding: 0 0 6px;
+  color: #a3200a;
+  font: 600 13px / 1.2 var(--font-sans-src), sans-serif;
+}
+.nx-map-fail {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 32px;
+  font-style: italic;
+}
+
+@media (max-width: 759px) {
+  .nx-map-head {
+    top: 70px;
+  }
+  .nx-map-head .nx-h2 {
+    font-size: clamp(34px, 10vw, 48px);
+    max-width: 11ch;
+  }
+  .nx-map-ctl {
+    top: auto;
+    bottom: 92px;
+    transform: none;
+    grid-auto-flow: column;
+    right: 12px;
+  }
+  .nx-map-ctl button {
+    width: 40px;
+    height: 40px;
+  }
+  .nx-map-hint {
+    top: auto;
+    bottom: 150px;
+    right: 20px;
+  }
+}

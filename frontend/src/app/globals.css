@@ -1,42 +1,82 @@
 @import "tailwindcss";
 
-@theme {
-  --color-ink: #193b32;
-  --color-brand: #245747;
-  --color-accent: #5b9278;
-  --color-accent-strong: #28644e;
-  --color-surface: #f6f5ef;
-  --color-line: #e1e5dc;
-  --color-muted: #66756d;
-  --color-mint: #e8f1e9;
-  --color-mint-strong: #d8e9dc;
+/* Brand tokens. Text pairs used: cream on espresso, espresso on cream / saffron / citrus / tomato (all >= AA). */
+:root {
+  --espresso: #1a0805;
+  --espresso-2: #2a100a;
+  --cocoa: #4a1d12;
+  --cream: #f6ead6;
+  --cream-2: #ecdcc0;
+  --tomato: #ff4a2b;
+  --saffron: #ffb21f;
+  --beet: #d6246e;
+  --citrus: #ffe14d;
+  --plum: #5b2a86;
+  --leaf: #3ccf6e;
+  --muted-dark: #c9ad98; /* on espresso: 8:1 */
+  --muted-light: #6b4a3a; /* on cream: 6.5:1 */
 }
 
 @theme inline {
-  --font-sans: var(--font-inter), system-ui, sans-serif;
-}
-
-:focus-visible {
-  outline: 3px solid #79a990;
-  outline-offset: 3px;
+  --font-sans: var(--font-sans-src), system-ui, sans-serif;
+  --font-display: var(--font-display), Georgia, serif;
+  --color-ink: var(--espresso);
+  --color-cream: var(--cream);
+  --color-tomato: var(--tomato);
+  --color-saffron: var(--saffron);
+  --color-beet: var(--beet);
+  --color-citrus: var(--citrus);
+  --color-plum: var(--plum);
+  --color-leaf: var(--leaf);
 }
 
 html {
+  background: var(--espresso);
   scroll-behavior: smooth;
 }
 
 body {
-  min-height: 100vh;
-  background: #f6f5ef;
-  color: #193b32;
+  min-height: 100svh;
+  margin: 0;
+  background: var(--espresso);
+  color: var(--cream);
+  font-family: var(--font-sans-src), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+.font-display,
+.nx-display {
+  font-family: var(--font-display), Georgia, serif;
+  font-variation-settings: "SOFT" 100, "opsz" 144;
+}
+
+:focus-visible {
+  outline: 3px solid var(--citrus);
+  outline-offset: 3px;
+  border-radius: 6px;
 }
 
 ::selection {
-  background: #d8e9dc;
-  color: #193b32;
+  background: var(--citrus);
+  color: var(--espresso);
+}
+
+/* Film grain over everything; cheap, static. */
+.nx-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  opacity: 0.13;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   *,
   *::before,
   *::after {
@@ -44,5 +84,21 @@ body {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* keyframes shared by the home page and the chat page */
+@keyframes nx-rot {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes nx-wiggle {
+  0%,
+  100% {
+    transform: rotate(-2deg);
+  }
+  50% {
+    transform: rotate(2deg) translateY(-4px);
   }
 }

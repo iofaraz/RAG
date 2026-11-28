@@ -55,3 +55,31 @@ class QueryResponse(BaseModel):
     sources: list[Source] = Field(default_factory=list)
     graph_results: dict = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)       # what failed, so the UI can show it
+
+
+class MapLocateRequest(BaseModel):
+    """A question to place on the website's embedding map."""
+    query: str = Field(..., min_length=1, max_length=200)
+
+    @field_validator("query")
+    @classmethod
+    def query_not_blank(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Query must contain text.")
+        return value
+
+
+class MapNeighbour(BaseModel):
+    fdc_id: int
+    name: str
+    x: float
+    y: float
+    similarity: float
+
+
+class MapLocateResponse(BaseModel):
+    query: str
+    x: float
+    y: float
+    neighbours: list[MapNeighbour]

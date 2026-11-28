@@ -1,0 +1,149 @@
+/* ---------- scene 6: outro ---------- */
+.nx-outro {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(28px, 5vh, 56px);
+}
+.nx-bigs {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, auto));
+  justify-content: space-between;
+  gap: 16px 32px;
+}
+.nx-big {
+  display: grid;
+  gap: 4px;
+}
+.nx-big b {
+  font-size: clamp(48px, 9.6vw, 170px);
+  font-weight: 500;
+  line-height: 0.9;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.nx-big span {
+  font: italic 500 clamp(15px, 1.8vw, 26px) / 1.1 var(--font-display), serif;
+}
+.nx-team {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 18px;
+}
+.nx-team-sticker {
+  display: grid;
+  gap: 2px;
+  padding: 12px 22px 14px;
+  border-radius: 22px;
+  border: 3px solid var(--espresso);
+  box-shadow: 0 6px 0 var(--espresso);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: scale 0.2s;
+}
+.nx-team-sticker:hover {
+  scale: 1.06;
+}
+.nx-team-sticker:active {
+  cursor: grabbing;
+  z-index: 10;
+}
+.nx-team-sticker b {
+  font: 600 clamp(17px, 1.7vw, 24px) / 1.1 var(--font-display), serif;
+  font-style: italic;
+}
+.nx-team-sticker span {
+  font: 600 13px / 1 var(--font-sans-src), sans-serif;
+  opacity: 0.85;
+}
+.nx-stack {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nx-stack li {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 2px solid var(--espresso);
+  font: 700 13px / 1 var(--font-sans-src), sans-serif;
+}
+.nx-open {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  width: 100%;
+  min-height: clamp(110px, 20vh, 220px);
+  border-radius: 999px;
+  background: var(--espresso);
+  color: var(--cream);
+  font-size: clamp(40px, 8vw, 128px);
+  font-style: italic;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  text-decoration: none;
+  box-shadow: 0 10px 0 rgba(0, 0, 0, 0.35);
+  transition: transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1), background 0.2s, color 0.2s;
+}
+.nx-open span {
+  display: inline-block;
+  transition: transform 0.25s;
+}
+.nx-open:hover {
+  transform: scale(1.015) rotate(-0.6deg);
+  background: var(--cream);
+  color: var(--espresso);
+}
+.nx-open:hover span {
+  transform: translateX(14px);
+}
+.nx-foot {
+  margin: 0;
+  font: 600 13px / 1 var(--font-sans-src), sans-serif;
+}
+.nx-wipe {
+  position: fixed;
+  z-index: 200;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: var(--espresso);
+  animation: nx-wipe 0.7s cubic-bezier(0.6, 0, 0.3, 1) forwards;
+  pointer-events: none;
+}
+@keyframes nx-wipe {
+  to {
+    transform: scale(500);
+  }
+}
+
+@media (max-width: 759px) {
+  .nx-bigs {
+    grid-template-columns: 1fr;
+  }
+  .nx-big {
+    grid-template-columns: auto 1fr;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .nx-big b {
+    font-size: clamp(44px, 14vw, 72px);
+  }
+  .nx-team-sticker {
+    padding: 8px 14px 10px;
+  }
+}

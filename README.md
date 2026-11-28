@@ -82,6 +82,33 @@ On start-up the API loads the embedding model and vector database and tries
 Neo4j once, so the first question is not slow. `GET /health` reports the
 status of both.
 
+### Website
+
+`/` is the project website and `/chat` is the assistant (restyled to match).
+The site is a sequence of playful scenes, each with something to do: build a
+plate from 40 real foods, ask the live API and watch the answer arrive, grab
+the knowledge graph, explore the map of 13,694 foods and drop a question on
+it, and catch a fake chatbot's made-up numbers. Press `?` on the page for
+shortcuts. Everything shown comes from the USDA data or the live API; the
+only invented numbers are the ones in the game, and they are marked fake.
+Only the home page's offline-capable scenes (plate, graph, map view, game)
+work without the backend; the live demo, map pins and chat need it.
+
+Its visualisations use real data exported to `frontend/public/data/`:
+
+```bash
+python -m graph.export_site_graph      # knowledge-graph slice (edit FOODS in the script to change foods)
+python -m rag.build_embedding_map      # embedding map: PCA + t-SNE of the stored vectors (~1 min)
+```
+
+Run them again only if the dataset or vector database changes. Placing a
+question on the map needs the backend (`POST /api/map/locate`).
+
+Frontend layout: `frontend/src/components/site/` holds the scenes
+(`Hero`, `AskLive`, `GraphScene`, `MapScene`, `Grounding`, `Outro`,
+`FourthWall`, `FoodArt`) and one stylesheet per scene; `components/chat/`
+holds the chat. The plan is in `frontend/WEBSITE_PLAN.md`.
+
 ### Rebuilding the data (optional)
 
 The documents and vector database are already in the repository. To rebuild
@@ -122,6 +149,9 @@ Response:
   "warnings": []
 }
 ```
+
+`POST /api/map/locate` with `{"query": "..."}` returns the question's position
+on the website's embedding map and its 12 nearest foods.
 
 Errors: `422` invalid input, `502` pipeline failure, `503` LLM unavailable or
 rate-limited, `504` LLM or overall timeout. Error messages never include

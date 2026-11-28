@@ -1,6 +1,6 @@
 import { normalizeNutrientKey } from "@/lib/utils";
 
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "");
+export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "");
 // Slightly longer than the backend's own deadline (25 s) so its error wins.
 const REQUEST_TIMEOUT_MS = 35000;
 export const MAX_QUESTION_LENGTH = 500;
@@ -83,4 +83,49 @@ export async function askQuestion(question, history = []) {
     sources: Array.isArray(data.sources) ? data.sources.map(normalizeSource) : [],
     warnings: Array.isArray(data.warnings) ? data.warnings.filter((w) => typeof w === "string") : [],
   };
+}
+
+/** Place a question on the website's embedding map (POST /api/map/locate). */
+export async function locateOnMap(query) {
+  const response = await fetch(`${API_BASE_URL}/api/map/locate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query }),
+  });
+  if (!response.ok) throw new Error(`map locate failed: ${response.status}`);
+  return response.json();
+}
+
+/**
+ * Like askQuestion, but hands back the untouched API response plus the measured
+ * round-trip time. Used by the home page to show what the backend really returned.
+ * Errors carry `kind`: "offline" (nothing answered), "timeout" or "http".
+ */
+export async function askRaw(question) {
+  const request = { query: question, history: [] };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const started = performance.now();
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/query`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    const err = new Error(error?.name === "AbortError" ? "The kitchen took too long." : "The kitchen is closed.");
+    err.kind = error?.name === "AbortError" ? "timeout" : "offline";
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!response.ok) {
+    const err = new Error(`The kitchen sent back an error (${response.status}).`);
+    err.kind = "http";
+    throw err;
+  }
+  const data = await response.json();
+  return { data, request, ms: performance.now() - started };
 }

@@ -11,6 +11,7 @@ import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import AIResponse from "./AIResponse";
 import RetrievedSources from "@/components/results/RetrievedSources";
+import "./chat.css";
 
 export default function ChatInterface() {
   const [draft, setDraft] = useState("");
@@ -21,6 +22,19 @@ export default function ChatInterface() {
   const latestRef = useRef(null);
 
   const isLoading = status === "loading";
+
+  // A question passed from the home page (/chat?q=...) is asked once on arrival.
+  const askedFromUrl = useRef(false);
+  useEffect(() => {
+    if (askedFromUrl.current) return;
+    askedFromUrl.current = true;
+    const q = new URLSearchParams(window.location.search).get("q");
+    if (q && q.trim()) {
+      window.history.replaceState(null, "", window.location.pathname);
+      ask(q);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Bring the newest answer (or the loading / error state) into view.
   useEffect(() => {
@@ -65,24 +79,24 @@ export default function ChatInterface() {
   const showConversation = status !== "idle";
 
   return (
-    <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 px-4 pb-14 pt-8 sm:px-7 sm:pb-20 sm:pt-12 lg:px-10">
+    <main id="main-content" className="nc-main">
       {status === "idle" && <EmptyState />}
-      {status !== "idle" && <h1 className="sr-only">Nutrix nutrition assistant</h1>}
+      {status !== "idle" && <h1 className="sr-only">NutriX nutrition assistant</h1>}
 
       {showConversation && (
-        <div className="space-y-8">
+        <div className="nc-thread">
           {conversation.map((entry, index) => (
             <div
               key={entry.id}
               ref={!isLoading && status !== "error" && index === conversation.length - 1 ? latestRef : undefined}
-              className="scroll-mt-6 space-y-5 rounded-[1.75rem] border border-line/80 bg-white/55 p-4 sm:p-7"
+              className="nc-turn"
             >
               <UserQuestion question={entry.question} resolvedQuestion={entry.resolvedQuestion} />
               <AIResponse answer={entry.answer} answerSource={entry.answerSource} sourceCount={entry.sources.length} />
               {entry.warnings?.length > 0 && (
-                <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">
-                  <p className="font-semibold">A note about this response</p>
-                  <ul className="mt-1 list-inside list-disc">
+                <div role="status" className="nc-warn">
+                  <b>A note about this response</b>
+                  <ul>
                     {entry.warnings.map((warning, warningIndex) => (
                       <li key={`${warning}-${warningIndex}`}>{warning}</li>
                     ))}
@@ -97,14 +111,14 @@ export default function ChatInterface() {
           ))}
 
           {isLoading && (
-            <div ref={latestRef} className="scroll-mt-6 space-y-4">
+            <div ref={latestRef} className="nc-turn">
               <UserQuestion question={submitted} />
               <LoadingState />
             </div>
           )}
 
           {status === "error" && (
-            <div ref={latestRef} className="scroll-mt-6 space-y-4">
+            <div ref={latestRef} className="nc-turn">
               <UserQuestion question={submitted} />
               <ErrorState message={errorMessage} onRetry={() => ask(submitted)} />
             </div>
@@ -112,17 +126,12 @@ export default function ChatInterface() {
         </div>
       )}
 
-      <div className="mt-8">
-        <QuestionInput
-          value={draft}
-          onChange={setDraft}
-          onSubmit={() => ask(draft)}
-          disabled={isLoading}
-        />
+      <div className={showConversation ? "nc-compose" : undefined}>
+        <QuestionInput value={draft} onChange={setDraft} onSubmit={() => ask(draft)} disabled={isLoading} />
       </div>
 
       {status === "idle" && <ExampleQuestions onSelect={ask} disabled={isLoading} />}
-      <footer className="mt-12 border-t border-line/80 pt-5 text-center text-xs leading-5 text-muted">
+      <footer className="nc-foot">
         Nutrition information for general knowledge. Retrieved records may not support every part of an AI-generated explanation.
       </footer>
     </main>

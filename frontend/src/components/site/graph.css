@@ -1,0 +1,100 @@
+/* ---------- scene 3: the graph ---------- */
+.nx-graph-scene {
+  min-height: max(100svh, 760px);
+  padding-bottom: 0;
+}
+.nx-graph-head {
+  position: relative;
+  z-index: 3;
+  pointer-events: none;
+}
+.nx-goal-chips {
+  pointer-events: auto;
+  max-width: 560px;
+}
+.nx-chips button[aria-pressed="true"] {
+  background: var(--espresso);
+  color: var(--cream);
+}
+.nx-graph-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.nx-links line {
+  transition: opacity 0.4s;
+}
+.nx-node {
+  cursor: grab;
+}
+.nx-node:active {
+  cursor: grabbing;
+}
+.nx-node.food {
+  filter: drop-shadow(0 4px 3px rgba(26, 8, 5, 0.3));
+}
+.nx-node-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 2px;
+  text-align: center;
+  font: 700 10px / 1.05 var(--font-sans-src), sans-serif;
+  overflow-wrap: normal;
+}
+.nx-node-label.goal-label {
+  color: var(--cream);
+  font: italic 600 15px / 1.05 var(--font-display), serif;
+}
+.nx-tip {
+  position: absolute;
+  z-index: 6;
+  display: grid;
+  gap: 3px;
+  max-width: 250px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--espresso);
+  color: var(--cream);
+  box-shadow: 0 8px 0 rgba(26, 8, 5, 0.25);
+  pointer-events: none;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.nx-tip b {
+  font: 600 15px / 1.2 var(--font-sans-src), sans-serif;
+}
+.nx-tip span {
+  font-size: 11px;
+  color: var(--muted-dark);
+}
+.nx-tip p {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  font-weight: 600;
+  color: var(--citrus);
+}
+.nx-tip p i {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--cream);
+}
+.nx-tip p.nx-tip-text {
+  display: block;
+  font-weight: 400;
+  color: var(--cream);
+}
+
+@media (max-width: 759px) {
+  .nx-node-label.goal-label {
+    font-size: 11px;
+  }
+}
