@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { askQuestion } from "@/services/api";
 import { detectFocusNutrient } from "@/lib/utils";
 import EmptyState from "./EmptyState";
@@ -18,8 +18,16 @@ export default function ChatInterface() {
   const [submitted, setSubmitted] = useState("");
   const [conversation, setConversation] = useState([]);
   const [errorMessage, setErrorMessage] = useState("");
+  const latestRef = useRef(null);
 
   const isLoading = status === "loading";
+
+  // Bring the newest answer (or the loading / error state) into view.
+  useEffect(() => {
+    if (status !== "idle") {
+      latestRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [status, conversation.length]);
 
   async function ask(text) {
     const question = text.trim();
@@ -30,13 +38,19 @@ export default function ChatInterface() {
     setStatus("loading");
     setErrorMessage("");
 
+    // Earlier questions as the backend understood them, for follow-ups.
+    const history = conversation.map((entry) => entry.resolvedQuestion ?? entry.question);
+
     try {
-      const result = await askQuestion(question);
+      const result = await askQuestion(question, history);
       setConversation((prev) => [
         ...prev,
         {
+          id: `${Date.now()}-${prev.length}`,
           question,
+          resolvedQuestion: result.resolvedQuestion,
           answer: result.answer,
+          answerSource: result.answerSource,
           sources: result.sources,
           warnings: result.warnings,
         },
@@ -58,9 +72,13 @@ export default function ChatInterface() {
       {showConversation && (
         <div className="space-y-8">
           {conversation.map((entry, index) => (
-            <div key={`${entry.question}-${index}`} className="space-y-5 rounded-[1.75rem] border border-line/80 bg-white/55 p-4 sm:p-7">
-              <UserQuestion question={entry.question} />
-              <AIResponse answer={entry.answer} sourceCount={entry.sources.length} />
+            <div
+              key={entry.id}
+              ref={!isLoading && status !== "error" && index === conversation.length - 1 ? latestRef : undefined}
+              className="scroll-mt-6 space-y-5 rounded-[1.75rem] border border-line/80 bg-white/55 p-4 sm:p-7"
+            >
+              <UserQuestion question={entry.question} resolvedQuestion={entry.resolvedQuestion} />
+              <AIResponse answer={entry.answer} answerSource={entry.answerSource} sourceCount={entry.sources.length} />
               {entry.warnings?.length > 0 && (
                 <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">
                   <p className="font-semibold">A note about this response</p>
@@ -73,20 +91,20 @@ export default function ChatInterface() {
               )}
               <RetrievedSources
                 sources={entry.sources}
-                focusNutrient={detectFocusNutrient(entry.question)}
+                focusNutrient={detectFocusNutrient(entry.resolvedQuestion ?? entry.question)}
               />
             </div>
           ))}
 
           {isLoading && (
-            <div className="space-y-4">
+            <div ref={latestRef} className="scroll-mt-6 space-y-4">
               <UserQuestion question={submitted} />
               <LoadingState />
             </div>
           )}
 
           {status === "error" && (
-            <div className="space-y-4">
+            <div ref={latestRef} className="scroll-mt-6 space-y-4">
               <UserQuestion question={submitted} />
               <ErrorState message={errorMessage} onRetry={() => ask(submitted)} />
             </div>

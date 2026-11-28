@@ -10,7 +10,7 @@ export default function RetrievedSources({ sources, focusNutrient }) {
             <span id="supporting-data-heading">Retrieved nutrition records</span>
           </SectionLabel>
           <p className="mt-1 text-sm text-muted">
-            Source details returned for this question. They may not support every statement in the AI answer.
+            USDA FoodData Central records returned for this question. Nutrient values are per 100 g.
           </p>
         </div>
         <span className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-muted ring-1 ring-line">
@@ -22,7 +22,7 @@ export default function RetrievedSources({ sources, focusNutrient }) {
         <ol className="mt-4 grid gap-3 sm:grid-cols-2">
           {sources.map((source, index) => (
             <SourceCard
-              key={source.food_id ?? `${source.food_name ?? source.name}-${index}`}
+              key={source.key ?? `${source.food_name ?? source.name}-${index}`}
               source={source}
               rank={index + 1}
               focusNutrient={focusNutrient}

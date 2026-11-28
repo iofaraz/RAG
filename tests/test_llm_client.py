@@ -3,10 +3,14 @@ import importlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-import httpx
 import pytest
-from groq import APIConnectionError, APIStatusError, RateLimitError
-from fastapi.testclient import TestClient
+
+# These tests need the real backend dependencies (pip install -r requirements-dev.txt).
+httpx = pytest.importorskip("httpx")
+pytest.importorskip("fastapi")
+groq = pytest.importorskip("groq")
+from groq import APIConnectionError, APIStatusError, RateLimitError  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
 
 
 def _load_llm_client(monkeypatch):

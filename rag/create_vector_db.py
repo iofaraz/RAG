@@ -1,78 +1,56 @@
+"""
+Build (or update) the ChromaDB vector database from data/rag_documents/*.txt.
+
+    python -m rag.build_documents     # regenerate the documents from the CSV (optional)
+    python -m rag.create_vector_db    # embed and store them
+
+Run from the project root. Uses upsert keyed by FDC id, so re-running updates
+existing entries instead of failing or duplicating them.
+"""
+from __future__ import annotations
+
 import os
 from pathlib import Path
-from sentence_transformers import SentenceTransformer
-import chromadb
 
-# Paths
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-
 DOCUMENTS_DIR = PROJECT_ROOT / "data" / "rag_documents"
-DB_DIR = Path(
-    os.getenv("CHROMA_DB_PATH", str(PROJECT_ROOT / "data" / "chroma_db"))
-).expanduser()
+DB_DIR = Path(os.getenv("CHROMA_DB_PATH", str(PROJECT_ROOT / "data" / "chroma_db"))).expanduser()
 if not DB_DIR.is_absolute():
     DB_DIR = PROJECT_ROOT / DB_DIR
 
-# Load embedding model
-print("Loading embedding model...")
+EMBEDDING_MODEL = "all-MiniLM-L6-v2"
+COLLECTION_NAME = "food_nutrition"
+BATCH_SIZE = 500
 
-model = SentenceTransformer("all-MiniLM-L6-v2")
 
-print("Embedding model loaded.")
+def main() -> None:
+    import chromadb
+    from sentence_transformers import SentenceTransformer
 
-# Create ChromaDB
-client = chromadb.PersistentClient(
-    path=str(DB_DIR)
-)
+    files = sorted(DOCUMENTS_DIR.glob("*.txt"))
+    if not files:
+        raise SystemExit(f"No documents in {DOCUMENTS_DIR}. Run `python -m rag.build_documents` first.")
+    print(f"Documents found: {len(files):,}")
 
-collection = client.get_or_create_collection(
-    name="food_nutrition"
-)
+    print("Loading embedding model...")
+    model = SentenceTransformer(EMBEDDING_MODEL)
 
-# Read documents
-documents = []
-ids = []
+    client = chromadb.PersistentClient(path=str(DB_DIR))
+    collection = client.get_or_create_collection(name=COLLECTION_NAME)
 
-files = sorted(DOCUMENTS_DIR.glob("*.txt"))
+    for start in range(0, len(files), BATCH_SIZE):
+        batch = files[start:start + BATCH_SIZE]
+        print(f"Embedding documents {start + 1:,} to {start + len(batch):,}...")
+        documents = [path.read_text(encoding="utf-8") for path in batch]
+        embeddings = model.encode(documents, show_progress_bar=False).tolist()
+        collection.upsert(ids=[path.stem for path in batch], documents=documents, embeddings=embeddings)
 
-print(f"Documents found: {len(files):,}")
+    print("\n" + "=" * 70)
+    print("VECTOR DATABASE READY")
+    print("=" * 70)
+    print(f"Documents stored: {collection.count():,}")
+    print(f"Database location: {DB_DIR}")
 
-for file in files:
-    documents.append(
-        file.read_text(encoding="utf-8")
-    )
 
-    ids.append(file.stem)
-
-# Add documents in batches
-batch_size = 500
-
-for start in range(0, len(documents), batch_size):
-
-    end = start + batch_size
-
-    batch_documents = documents[start:end]
-    batch_ids = ids[start:end]
-
-    print(
-        f"Embedding documents {start + 1:,} "
-        f"to {min(end, len(documents)):,}..."
-    )
-
-    embeddings = model.encode(
-        batch_documents,
-        show_progress_bar=True
-    ).tolist()
-
-    collection.add(
-        ids=batch_ids,
-        documents=batch_documents,
-        embeddings=embeddings
-    )
-
-print("\n" + "=" * 70)
-print("VECTOR DATABASE CREATED")
-print("=" * 70)
-
-print(f"Documents stored: {collection.count():,}")
-print(f"Database location: {DB_DIR}")
+if __name__ == "__main__":
+    main()

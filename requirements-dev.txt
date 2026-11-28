@@ -1,0 +1,4 @@
+# Everything needed to run the backend, build the graph, and run all tests.
+-r backend/requirements.txt
+pandas>=2.0
+pytest>=8.0

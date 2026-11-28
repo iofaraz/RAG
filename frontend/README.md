@@ -1,36 +1,41 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# NutriX RAG — Frontend
 
-## Getting Started
+Next.js (App Router) chat interface for the NutriX RAG backend.
 
-First, run the development server:
+## Run locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cd frontend
+npm install
+cp .env.example .env.local      # point NEXT_PUBLIC_API_URL at the backend
+npm run dev                     # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The backend must be running (see the root README) and must list this origin
+in `CORS_ORIGINS`.
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+## Structure
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Path | Purpose |
+|---|---|
+| `src/app/` | Root layout and the single chat page |
+| `src/components/chat/` | Question input, answer card, loading / error / empty states |
+| `src/components/results/` | Retrieved USDA records shown under each answer |
+| `src/services/api.js` | The only place that talks to the backend (`POST /api/query`) |
+| `src/lib/utils.js` | Nutrient labels/units for all 25 nutrients, key normalisation, formatting |
 
-## Learn More
+## Behaviour
 
-To learn more about Next.js, take a look at the following resources:
+* Sends the question plus the last five questions of the conversation
+  (`history`), so the backend can resolve follow-ups like "What about iron?".
+  When it does, the question is shown with "Interpreted as: …".
+* The answer card says how the answer was produced (`answer_source`):
+  computed from USDA records, AI explanation checked against the records,
+  retrieved values only, or no matching records.
+* Questions are limited to 500 characters (the backend limit); requests time
+  out after 35 s with a clear message.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Deploy (Vercel)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Set the project root to `frontend/` and add `NEXT_PUBLIC_API_URL` as an
+environment variable. Add the Vercel URL to the backend's `CORS_ORIGINS`.

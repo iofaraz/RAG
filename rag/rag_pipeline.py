@@ -1,20 +1,57 @@
+"""
+Retrieval-augmented answer generation.
+
+    answer_question("Which foods are rich in calcium?", history=[...])
+
+1. Resolve short follow-ups ("what about iron?") against the previous question.
+2. Retrieve in parallel from ChromaDB (semantic) and Neo4j (graph).
+3. Quantitative intents (rankings, amounts, comparisons) are rendered directly
+   from graph rows - no LLM arithmetic.
+4. Otherwise the LLM answers from the combined context, and the answer is
+   rejected in favour of a plain list of retrieved facts if it contains any
+   number, range, serving basis or table food that is not in the context.
+
+Every result says how its answer was produced (`answer_source`):
+    "database"         table rendered from knowledge-graph rows
+    "llm"              LLM explanation that passed the grounding check
+    "retrieved_facts"  LLM answer rejected; retrieved values listed instead
+    "none"             no usable records (fixed message)
+"""
 import asyncio
 import logging
+import os
 import re
 
-from .retriever import retrieve_foods
+from graph.graph_retriever import GraphUnavailable, format_for_llm, retrieve_from_graph
+
+from .followup import resolve_followup
 from .llm_client import generate_answer
-from graph.graph_retriever import retrieve_from_graph
+from .retriever import retrieve_foods
 
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.INFO)
-GRAPH_RETRIEVAL_TIMEOUT_SECONDS = 5
+GRAPH_RETRIEVAL_TIMEOUT_SECONDS = float(os.getenv("GRAPH_RETRIEVAL_TIMEOUT_SECONDS", "5"))
+GRAPH_UNAVAILABLE_NOTE = "Knowledge graph unavailable."
 NUMBER_PATTERN = re.compile(r"(?<!\w)\d+(?:\.\d+)?(?!\w)")
 RANGE_PATTERN = re.compile(r"\b\d+(?:\.\d+)?\s*[–-]\s*\d+(?:\.\d+)?\b")
 UNSUPPORTED_BASIS_PATTERN = re.compile(
     r"\b(?:typical serving|per (?:the )?(?:listed )?serving|portion shown|whole foods?)\b",
     flags=re.IGNORECASE,
 )
+
+
+CATEGORY_SOURCE_LABELS = {
+    "usda_food_category": "USDA food category",
+    "usda_sr_food_group": "USDA SR food group",
+    "usda_wweia": "USDA WWEIA category",
+    "derived_name_prefix": "from the food name (not a USDA category)",
+}
+
+
+def _fmt(value):
+    """Amounts as people read them: at most 2 decimals, no trailing zeros (18.4062 -> 18.41)."""
+    if not isinstance(value, (int, float)):
+        return str(value)
+    return f"{round(float(value), 2):g}"
 
 
 def _has_unsupported_numbers(answer, context):
@@ -66,33 +103,27 @@ def _retrieved_facts_summary(results, graph_result):
         if key in seen:
             return
         seen.add(key)
-        measurement = " ".join(part for part in (str(value), unit, nutrient) if part)
+        shown = f"{value:g}" if isinstance(value, (int, float)) else str(value)
+        measurement = " ".join(str(part) for part in (shown, unit, nutrient) if part not in (None, ""))
         if basis:
             measurement = f"{measurement} ({basis})"
         facts.append(f"{food}: {measurement}")
 
     for item in graph_result.get("results", []):
-        add_fact(
-            item.get("food"),
-            item.get("amount"),
-            item.get("unit"),
-            item.get("nutrient"),
-            item.get("basis"),
-        )
+        add_fact(item.get("food"), item.get("amount"), item.get("unit"), item.get("nutrient"), item.get("basis"))
 
     for item in results:
-        nutrient = item.get("nutrient")
-        document = item.get("document", "")
-        unit_match = re.search(
-            rf"^\s*{re.escape(str(nutrient))}\s*:\s*[-+]?\d*\.?\d+\s*(\S+)",
-            document,
-            flags=re.IGNORECASE | re.MULTILINE,
-        ) if nutrient else None
+        unit = item.get("unit")
+        if unit is None and item.get("nutrient"):
+            label = re.escape(str(item.get("nutrient_label") or item["nutrient"]).replace("_", " "))
+            match = re.search(rf"^\s*{label}\s*:\s*[-+]?\d*\.?\d+\s*(\S+)", item.get("document", ""), re.I | re.M)
+            unit = match.group(1) if match else None
         add_fact(
             item.get("food"),
             item.get("value"),
-            unit_match.group(1) if unit_match else None,
-            nutrient,
+            unit,
+            item.get("nutrient_label") or item.get("nutrient"),
+            "per 100 g" if item.get("value") is not None else None,
         )
 
     if not facts:
@@ -101,53 +132,79 @@ def _retrieved_facts_summary(results, graph_result):
 
 
 def build_context(results):
-    context = []
+    return "\n\n".join(f"Food {i}:\n{result['document'].strip()}" for i, result in enumerate(results, start=1))
 
-    for i, result in enumerate(results, start=1):
-        context.append(
-            f"""
-            Food {i}:
-            {result["document"]}
-            """
-        )
 
-    return "\n".join(context)
+def _vector_sources(results):
+    sources = []
+    for item in results:
+        detail = None
+        if item.get("value") is not None:
+            detail = f"{item['value']:g} {item.get('unit') or ''} {item.get('nutrient_label') or item.get('nutrient')} (per 100 g)"
+            detail = " ".join(detail.split())
+        sources.append({
+            "food_id": item.get("food_id"),
+            "food_name": item.get("food"),
+            "food_type": item.get("food_type"),
+            "nutrition": item.get("nutrition") or ({item["nutrient"]: item["value"]} if item.get("nutrient") else {}),
+            "detail": detail,
+            "score": item.get("score"),
+            "basis": "per 100 g",
+            "source": item.get("source") or "USDA FoodData Central",
+            "document": item.get("document", ""),
+        })
+    return sources
 
 
 def _graph_sources(graph_result):
+    rows = graph_result.get("results", [])
     grouped = {}
+
+    def entry(food_id, name, food_type):
+        key = food_id if food_id is not None else str(name).strip().casefold()
+        return grouped.setdefault(key, {
+            "food_id": food_id, "food_name": name, "food_type": food_type,
+            "nutrition": {}, "units": {}, "categories": [],
+            "basis": "per 100 g", "source": "USDA FoodData Central",
+        })
+
     for food in graph_result.get("entities", {}).get("foods", []):
         if food.get("name"):
-            grouped[food.get("fdc_id") or str(food["name"]).strip().casefold()] = {
-                "food_id": food.get("fdc_id"), "food_name": food["name"],
-                "food_type": food.get("data_type"), "nutrition": {},
-                "basis": "per 100 g", "source": "USDA FoodData Central",
-            }
-    for row in graph_result.get("results", []):
-        food_id = row.get("fdc_id")
-        name = row.get("food")
-        if not name:
+            entry(food.get("fdc_id"), food["name"], food.get("data_type"))
+    for row in rows:
+        if not row.get("food"):
             continue
-        key = food_id if food_id is not None else str(name).strip().casefold()
-        source = grouped.setdefault(key, {
-            "food_id": food_id,
-            "food_name": name,
-            "food_type": row.get("data_type"),
-            "nutrition": {},
-            "basis": row.get("basis") or "per 100 g",
-            "source": row.get("source") or "USDA FoodData Central",
-        })
+        source = entry(row.get("fdc_id"), row["food"], row.get("data_type"))
+        source["food_type"] = source["food_type"] or row.get("data_type")
+        if row.get("basis"):
+            source["basis"] = row["basis"]
+        if row.get("source"):
+            source["source"] = row["source"]
         nutrient = row.get("nutrient_key") or row.get("nutrient")
         if nutrient and row.get("amount") is not None:
             source["nutrition"][nutrient] = row["amount"]
+            source["units"][nutrient] = row.get("unit", "")
+        if row.get("category") and row["category"] not in source["categories"]:
+            source["categories"].append(row["category"])
+
+    out = []
     for source in grouped.values():
-        source["detail"] = "; ".join(
-            f"{value:g} {next((r.get('unit', '') for r in graph_result.get('results', []) if r.get('food') == source['food_name'] and (r.get('nutrient_key') or r.get('nutrient')) == key), '')} {key.replace('_', ' ')}"
+        parts = [
+            " ".join(f"{_fmt(value)} {source['units'].get(key, '')} {key.replace('_', ' ')}".split())
             for key, value in source["nutrition"].items()
-        )
-        if source["basis"]:
-            source["detail"] = f"{source['detail']} ({source['basis']})" if source["detail"] else source["basis"]
-    return list(grouped.values())
+        ]
+        if parts:
+            detail = f"{'; '.join(parts)} ({source['basis']})"
+        elif source["categories"]:
+            detail = "Category: " + ", ".join(source["categories"])
+        else:
+            detail = None
+        out.append({
+            "food_id": source["food_id"], "food_name": source["food_name"], "food_type": source["food_type"],
+            "nutrition": source["nutrition"], "detail": detail,
+            "basis": source["basis"], "source": source["source"],
+        })
+    return out
 
 
 def _structured_answer(graph_result):
@@ -169,7 +226,7 @@ def _structured_answer(graph_result):
             unit = sample.get("unit", "")
             values = [nutrient_rows.get(food.get("fdc_id")) for food in foods]
             sections.append(f"**{label} comparison (per 100 g)**\n\n| Food | {label} |\n| --- | ---: |\n" + "\n".join(
-                f"| {food['name']} | {row['amount']:g} {row.get('unit', unit)} |" if row else f"| {food['name']} | Not available |"
+                f"| {food['name']} | {_fmt(row['amount'])} {row.get('unit', unit)} |" if row else f"| {food['name']} | Not available |"
                 for food, row in zip(foods, values)
             ))
             present = [(food, row) for food, row in zip(foods, values) if row is not None]
@@ -180,7 +237,7 @@ def _structured_answer(graph_result):
                 if difference == 0:
                     conclusion = f"**Result:** Both foods have the same recorded {label.lower()} value per 100 g."
                 else:
-                    conclusion = f"**Result:** {high[0]['name']} has {difference:g} {unit} more {label.lower()} per 100 g"
+                    conclusion = f"**Result:** {high[0]['name']} has {_fmt(difference)} {unit} more {label.lower()} per 100 g"
                     if pct is not None:
                         conclusion += f" ({pct:.1f}% more than {low[0]['name']})."
                     else:
@@ -202,6 +259,14 @@ def _structured_answer(graph_result):
         sections.append(f"**Data note:** Values are USDA records per 100 g. {prep}")
         return "\n\n".join(sections)
 
+    if intent == "food_category" and rows:
+        lines = [f"| {r['food']} | {r['category']} | {CATEGORY_SOURCE_LABELS.get(r.get('category_source'), r.get('category_source') or '')} |" for r in rows]
+        answer = "**Food categories in the matched USDA records**\n\n| Food | Category | Source |\n| --- | --- | --- |\n" + "\n".join(lines)
+        ambiguity = [n for n in graph_result.get("notes", []) if "match" in n]
+        if ambiguity:
+            answer += "\n\n" + " ".join(ambiguity)
+        return answer
+
     if intent in {"food_nutrients", "food_nutrient_amount", "nutrient_foods"} and rows:
         sections = []
         nutrients = graph_result.get("entities", {}).get("nutrients", [])
@@ -214,7 +279,7 @@ def _structured_answer(graph_result):
             label = nutrient_rows[0].get("nutrient", nutrient.title())
             title = f"Foods ranked by {label.lower()} per 100 g" if intent == "nutrient_foods" else f"{label} in the matched food records (per 100 g)"
             sections.append(f"**{title}**\n\n| Food | {label} |\n| --- | ---: |\n" + "\n".join(
-                f"| {r['food']} | {r['amount']:g} {r['unit']} |" for r in nutrient_rows
+                f"| {r['food']} | {_fmt(r['amount'])} {r['unit']} |" for r in nutrient_rows
             ))
             if intent == "nutrient_foods":
                 sections[-1] += f"\n\nShowing {len(nutrient_rows)} records, sorted by {label.lower()} amount per 100 g."
@@ -226,104 +291,99 @@ def _structured_answer(graph_result):
     return None
 
 
-async def answer_question(question):
-    print("RAG: starting retrieval", flush=True)
-    logger.info("RAG retrieval started")
-    results = await asyncio.to_thread(retrieve_foods, question)
-
-    print(f"RAG: Chroma retrieval completed ({len(results)} results)", flush=True)
-    logger.info("Chroma retrieval completed; retrieved %d results", len(results))
-
+async def _graph_lookup(question):
     try:
-        graph_result = await asyncio.wait_for(
+        return await asyncio.wait_for(
             asyncio.to_thread(retrieve_from_graph, question),
             timeout=GRAPH_RETRIEVAL_TIMEOUT_SECONDS,
         )
+    except GraphUnavailable:
+        logger.info("Knowledge graph unavailable; continuing with ChromaDB only")
     except Exception:
         logger.exception("Neo4j retrieval failed; continuing with ChromaDB only")
-        graph_result = {"intent": "unknown", "results": [], "notes": ["Knowledge graph unavailable."]}
+    return {"intent": "unknown", "confidence": "none", "results": [], "notes": [GRAPH_UNAVAILABLE_NOTE]}
 
-    print("RAG: Neo4j retrieval completed", flush=True)
-    logger.info("Neo4j graph retrieval completed")
+
+async def answer_question(question, history=None):
+    resolved = resolve_followup(question, history)
+    if resolved != question:
+        logger.info("Follow-up resolved: %r -> %r", question, resolved)
+
+    logger.info("Retrieval started")
+    results, graph_result = await asyncio.gather(
+        asyncio.to_thread(retrieve_foods, resolved),
+        _graph_lookup(resolved),
+    )
+    logger.info(
+        "Retrieval completed: %d vector results, graph intent=%s rows=%d",
+        len(results), graph_result.get("intent"), len(graph_result.get("results", [])),
+    )
 
     chroma_context = build_context(results)
-
-    graph_context = ""
-    if graph_result.get("results"):
-        graph_context = "\n".join(
-            str(item)
-            for item in graph_result["results"]
-        )
-
-    context = f"""
-    VECTOR DATABASE RESULTS:
-    {chroma_context}
-
-    KNOWLEDGE GRAPH RESULTS:
-    {graph_context}
-    """
-
-    print("RAG: combined Chroma + Neo4j context built", flush=True)
-    logger.info("Combined vector and graph context built")
+    graph_context = format_for_llm(graph_result, max_rows=40) if graph_result.get("results") else ""
+    context = (
+        "VECTOR DATABASE RESULTS (USDA records, values per 100 g):\n"
+        f"{chroma_context or '(none)'}\n\n"
+        "KNOWLEDGE GRAPH RESULTS:\n"
+        f"{graph_context or '(none)'}"
+    )
 
     structured_answer = _structured_answer(graph_result)
     if structured_answer is not None:
-        answer = structured_answer
+        answer, answer_source = structured_answer, "database"
     elif graph_result.get("intent") == "general_explanation":
         answer = "The available USDA records contain food nutrient measurements, but not enough evidence to explain this general nutrition concept reliably."
-    elif graph_result.get("confidence") == "none" and not results:
+        answer_source = "none"
+    elif not results and not graph_result.get("results"):
         answer = "I couldn't find nutrition records that reliably answer this question. Try a specific food or nutrient."
+        answer_source = "none"
     else:
-        prompt = f"""
-        You are Nutrix, an AI nutrition information assistant.
+        prompt = f"""You are Nutrix, an AI nutrition information assistant.
 
-        Answer the user's question using ONLY the nutrition data
-        provided in the context below.
+Answer the user's question using ONLY the nutrition data provided in the context below.
 
-        Rules:
-        - Do not invent nutrition values.
-        - Do not use nutrition facts that are not present in the context.
-        - State only food and nutrient facts directly supported by a retrieved record.
-        - Do not add general nutrition knowledge or combine values from different foods.
-        - If the available data is insufficient, clearly say so.
-        - Keep the answer concise and easy to understand.
-        - Mention relevant food names and nutrition values when appropriate.
-        - This is general nutrition information, not medical diagnosis or treatment.
+Rules:
+- Do not invent nutrition values.
+- Do not use nutrition facts that are not present in the context.
+- State only food and nutrient facts directly supported by a retrieved record.
+- Do not add general nutrition knowledge or combine values from different foods.
+- Do not explain how nutrients work in the body (absorption, deficiencies, health effects,
+  which nutrients help each other) unless that statement is in the context. Report only
+  what the records contain.
+- All values are per 100 g of food; do not convert them to servings.
+- Relationships marked "curated" are general statements, not USDA measurements.
+- If the available data is insufficient, clearly say so.
+- Keep the answer concise and easy to understand.
+- Mention relevant food names and nutrition values when appropriate.
+- This is general nutrition information, not medical diagnosis or treatment.
 
-        User question:
-        {question}
+User question:
+{resolved}
 
-        Retrieved nutrition data:
-        {context}
-        """
-        print("RAG: calling Groq", flush=True)
-        logger.info("Groq request started")
+Retrieved nutrition data:
+{context}
+"""
+        logger.info("LLM request started")
         answer = await generate_answer(prompt)
+        answer_source = "llm"
         if _has_unsupported_numbers(answer, context):
             logger.warning("LLM answer included values outside retrieved context; using retrieved facts")
             answer = _retrieved_facts_summary(results, graph_result)
-        print("RAG: Groq returned", flush=True)
-        logger.info("Groq request completed")
+            answer_source = "retrieved_facts"
+        logger.info("LLM request completed")
+
+    sources = _graph_sources(graph_result) if graph_result.get("results") else _vector_sources(results)
 
     return {
-    "question": question,
-    "answer": answer,
-    "sources": _graph_sources(graph_result) if graph_result.get("results") or graph_result.get("intent") not in (None, "unknown") else [
-        {
-            "food_id": None,
-            "food_name": result["food"],
-            "food_type": None,
-            "nutrition": {
-                result["nutrient"]: result["value"]
-            },
-            "document": result["document"],
-        }
-        for result in results
-    ],
-    "graph_context": graph_result,
-    "retrieval_metadata": {
-        "retrieval_method": "chromadb",
-        "top_k": len(results),
-        "nutrient": results[0]["nutrient"] if results else None
+        "question": question,
+        "resolved_question": resolved,
+        "answer": answer,
+        "answer_source": answer_source,
+        "sources": sources,
+        "graph_context": graph_result,
+        "retrieval_metadata": {
+            "retrieval_method": "chromadb+neo4j" if graph_result.get("results") else "chromadb",
+            "top_k": len(results),
+            "nutrient": results[0]["nutrient"] if results else None,
+        },
     }
-}

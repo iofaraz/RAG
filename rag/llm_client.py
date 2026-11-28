@@ -1,5 +1,6 @@
 import asyncio
 import os
+from pathlib import Path
 
 import httpx
 from dotenv import load_dotenv
@@ -11,10 +12,12 @@ from groq import (
     RateLimitError,
 )
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+load_dotenv()  # also honour a .env in the working directory
 
-GROQ_MODEL = "openai/gpt-oss-120b"
-GROQ_REQUEST_TIMEOUT_SECONDS = 15
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+GROQ_REQUEST_TIMEOUT_SECONDS = float(os.getenv("GROQ_REQUEST_TIMEOUT_SECONDS", "15"))
+GROQ_TEMPERATURE = float(os.getenv("GROQ_TEMPERATURE", "0.2"))  # low: answers must stick to the context
 
 
 class LLMRequestTimeout(TimeoutError):
@@ -56,11 +59,12 @@ async def generate_answer(prompt: str) -> str:
             completion = await client.chat.completions.create(
                 model=GROQ_MODEL,
                 messages=[{"role": "user", "content": prompt}],
+                temperature=GROQ_TEMPERATURE,
                 timeout=GROQ_REQUEST_TIMEOUT_SECONDS,
             )
     except (APITimeoutError, httpx.TimeoutException, TimeoutError) as exc:
         raise LLMRequestTimeout(
-            f"LLM request timed out after {GROQ_REQUEST_TIMEOUT_SECONDS} seconds."
+            f"LLM request timed out after {GROQ_REQUEST_TIMEOUT_SECONDS:g} seconds."
         ) from exc
     except RateLimitError as exc:
         raise LLMServiceError(

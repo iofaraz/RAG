@@ -1,6 +1,6 @@
 import Badge from "@/components/ui/Badge";
 import NutrientStat from "./NutrientStat";
-import { NUTRIENTS, SECONDARY_ORDER, formatValue } from "@/lib/utils";
+import { NUTRIENTS, SECONDARY_ORDER, formatFoodType, formatValue } from "@/lib/utils";
 
 export default function SourceCard({ source, rank, focusNutrient }) {
   const {
@@ -28,16 +28,18 @@ export default function SourceCard({ source, rank, focusNutrient }) {
         <span className="shrink-0 rounded-full bg-mint px-2 py-1 text-[11px] font-semibold tabular-nums text-brand">{rank}</span>
       </div>
 
-      {food_type && (
+      {(food_type || food_id != null) && (
         <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-          <Badge>{food_type}</Badge>
-          {food_id && <span>ID {food_id}</span>}
+          {food_type && <Badge>{formatFoodType(food_type)}</Badge>}
+          {food_id != null && <span>FDC ID {food_id}</span>}
         </p>
       )}
 
       {detail && <p className="mt-3 rounded-xl bg-[#f7f8f4] px-3 py-2.5 text-sm leading-6 text-[#52685c]">{detail}</p>}
       {score != null && (
-        <p className="mt-2 text-xs text-muted">Relevance: {Number(score).toFixed(2)}</p>
+        <p className="mt-2 text-xs text-muted" title="Semantic similarity between the question and this record (0–1)">
+          Similarity: {Number(score).toFixed(2)}
+        </p>
       )}
 
       {primary && (

@@ -67,3 +67,4 @@ node_modules/
 Thumbs.db
 .DS_Store
 .pytest_cache/
+pytest_tmp/
