@@ -1,13 +1,17 @@
-import Spinner from "@/components/ui/Spinner";
+import Mascot from "@/components/site/Mascot";
 
 export default function LoadingState() {
   return (
-    <div
-      role="status"
-      className="flex items-center gap-3 rounded-2xl border border-[#dce6dc] bg-mint/60 px-4 py-4 text-sm text-brand"
-    >
-      <Spinner />
-      <span className="font-medium">Searching nutrition records and preparing your answer...</span>
+    <div role="status" className="nc-loading">
+      <Mascot size={72} mood="oh" />
+      <p>
+        Searching the records
+        <span className="nc-dots" aria-hidden="true">
+          <span>.</span>
+          <span>.</span>
+          <span>.</span>
+        </span>
+      </p>
     </div>
   );
 }
