@@ -2,7 +2,7 @@
 
 Neo4j knowledge graph built from the cleaned USDA dataset, plus a retriever that
 returns structured, JSON-serialisable results. Independent of the RAG module,
-FastAPI and Gemini.
+FastAPI and the LLM; `rag/rag_pipeline.py` calls it for every question.
 
 ## 1. Why a knowledge graph?
 
@@ -41,7 +41,7 @@ information; "unknown" is not) and the retriever hides zeros by default.
 | Layer | Relationships | Origin |
 |---|---|---|
 | USDA-derived | `Food-CONTAINS->Nutrient` (amount, unit) | `food_nutrition_clean.csv` |
-| USDA-derived | `Food-BELONGS_TO->FoodCategory` | raw USDA tables; falls back to a name heuristic, labelled in `category_source` |
+| USDA-derived | `Food-BELONGS_TO->FoodCategory` | raw USDA tables (~95% of foods); a name heuristic for the rest, labelled in `category_source` |
 | **Curated** | `Nutrient-SUPPORTS->Goal` | `seed_knowledge.py`, written by hand |
 
 Curated links carry `curated: true` and `source: "manual_curation"`. They are
@@ -51,9 +51,20 @@ structural component of bone"). **Have the team read the `basis` sentences in
 
 ### Where categories come from
 The CSV has no category column. `category_resolver.py` tries, in order:
-`usda_food_category` (food.csv + food_category.csv) → `usda_wweia`
-(survey_fndds_food.csv + wweia_food_category.csv) → `derived_name_prefix`
-(first comma chunk of the name: "Fish, salmon, raw" → "Fish"; a heuristic).
+
+| Step | `category_source` | Input | Foods covered with the files in `data/raw` |
+|---|---|---|---|
+| 1 | `usda_food_category` | `food.csv` + `food_category.csv` | 0 (these files are not in the repo) |
+| 2 | `usda_sr_food_group` | `sr_legacy_food.csv` NDB number → USDA SR food group | 7,571 SR Legacy |
+| 3 | `usda_wweia` | `survey_fndds_food.csv` + `wweia_food_category.csv` | 5,432 FNDDS survey |
+| 4 | `derived_name_prefix` | first comma chunk of the name ("Fish, salmon, raw" → "Fish"), a heuristic | 469 Foundation + 222 SR Legacy |
+
+SR Legacy NDB numbers begin with the USDA food-group code (`15076` → 15,
+"Finfish and Shellfish Products"). Prefixes USDA used for mixed groups
+(42xxx, 43xxx, 44xxx, ...) are deliberately not mapped. Downloading
+`food.csv` and `food_category.csv` from FoodData Central into `data/raw`
+adds step 1 (and the Foundation foods) automatically.
+
 Run `python -m graph.graph_builder --inspect-categories` to see the coverage
 you actually get **before** building.
 
@@ -121,7 +132,7 @@ retrieve_from_graph("What nutrients does salmon contain?")
 | Food → one nutrient | "How much protein does salmon contain?" | `food_nutrient_amount` |
 | Nutrient → foods | "What foods contain protein?" | `nutrient_foods` |
 | Food → category | "What category does salmon belong to?" | `food_category` |
-| Category → foods | "What foods are in the Fish category?" | `category_foods` |
+| Category → foods | "What foods are in the fish category?" (everyday words such as fish, dairy, beef, vegetables map to USDA groups) | `category_foods` |
 | Goal → nutrients | "What nutrients are associated with bone health?" | `goal_nutrients` |
 | **Food → Nutrient → Goal** | "What foods contain nutrients associated with bone health?" | `goal_foods` |
 
@@ -130,10 +141,16 @@ food phrase matched many foods so only the best few were used; `none` = nothing
 could be grounded in the graph, `results == []`. **Unknown questions never
 produce fabricated results.**
 
-Options: `retrieve_from_graph(q, max_foods=3, limit=10)`. For a long-lived service
-create one `GraphRetriever()` at start-up and call `.retrieve(q)`; call
-`close_graph()` / `.close()` on shutdown. `format_for_llm(result)` renders a
-result as compact text for a prompt.
+Options: `retrieve_from_graph(q, max_foods=3, limit=10)`. The module keeps one
+shared, thread-safe connection (`get_graph_retriever()`); if Neo4j cannot be
+reached it raises `GraphUnavailable` and waits 30 s before trying again, so a
+stopped database does not slow every request. Call `close_graph()` on shutdown
+(the FastAPI app does). `format_for_llm(result)` renders a result as compact
+text for a prompt.
+
+Nutrient → foods rankings list everyday foods first; powders, isolates,
+supplements, tablets, baby foods and similar products are placed after them
+(not removed) unless the question asks for such products.
 
 CLI: `python -m graph.graph_retriever "What foods contain protein?"`
 
@@ -187,49 +204,38 @@ pytest graph/tests -v
 
 Set `GRAPH_TEST_CSV=/path/to/food_nutrition_clean.csv` to test against another CSV.
 
-## 9. Integration with RAG (planned)
+## 9. Integration with RAG
 
 ```
-                    User question
+                    User question (+ recent history)
                           |
-                     FastAPI  (Member N)
+                FastAPI  POST /api/query
                           |
-              +-----------+------------+
+                 follow-up resolution
+                          |
+              +-----------+------------+        (in parallel)
               |                        |
-     rag/nutrition_retriever    graph/graph_retriever
-     (Chroma, fuzzy text)       (Neo4j, exact + multi-hop)
+       rag/retriever.py        graph/graph_retriever.py
+     (Chroma, semantic text)   (Neo4j, exact + multi-hop)
               |                        |
               +-----------+------------+
                           |
-                  combined context
+     rankings / amounts / comparisons -> table built from graph rows
+     everything else -> Groq LLM (openai/gpt-oss-120b) on combined context
                           |
-                    Gemini Flash
+          grounding check (numbers, ranges, foods must be in context)
                           |
                        Answer
 ```
 
-```python
-from graph.graph_retriever import GraphRetriever, format_for_llm
-
-graph = GraphRetriever()                      # once, at start-up
-
-def build_context(question: str, rag_hits: list[str]) -> str:
-    g = graph.retrieve(question)
-    parts = ["Vector search results:\n" + "\n".join(rag_hits)]
-    if g["confidence"] != "none":
-        parts.append(format_for_llm(g))       # only when the graph actually has something
-    return "\n\n".join(parts)
-```
-
-When `confidence == "none"` the graph contributes nothing and RAG answers alone.
-Graph rows with `curated: true` / `SUPPORTS` are general-nutrition statements, not
-USDA measurements - the prompt should keep that distinction.
+When `confidence == "none"` the graph contributes nothing and the vector
+results answer alone. Graph rows with `curated: true` / `SUPPORTS` are
+general-nutrition statements, not USDA measurements, and the prompt says so.
 
 ## 10. Known limitations
-* Rankings are by raw amount per 100 g over all 13,694 records, so ingredients
-  and supplements (baking powder for calcium, soy protein isolate, cod-liver oil)
-  rank above everyday foods. This is what the data says; filtering by category
-  (once real USDA categories are loaded) is the natural next improvement.
+* Rankings are by amount per 100 g, not per serving. Specialised products are
+  moved after everyday foods by name pattern, which is a heuristic.
 * Ambiguous food names ("salmon" → 65 foods) use the best few matches, preferring
   Foundation, then SR Legacy, then FNDDS, then shorter names; `confidence: "low"` flags it.
 * Category names are only matched for explicit "foods in the X category" questions.
+* Foundation foods (469) only get heuristic categories unless `food.csv` is added.

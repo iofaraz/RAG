@@ -1,6 +1,6 @@
 import SectionLabel from "@/components/ui/SectionLabel";
 
-export default function UserQuestion({ question }) {
+export default function UserQuestion({ question, resolvedQuestion }) {
   return (
     <section aria-label="Your question" className="flex items-start gap-3 sm:gap-4">
       <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-line bg-white text-brand" aria-hidden="true">
@@ -11,6 +11,11 @@ export default function UserQuestion({ question }) {
       <div className="min-w-0 pt-0.5">
         <SectionLabel>Your question</SectionLabel>
         <p className="mt-1.5 break-words text-lg font-semibold leading-snug tracking-tight text-ink sm:text-xl">{question}</p>
+        {resolvedQuestion && resolvedQuestion !== question && (
+          <p className="mt-1 break-words text-sm text-muted">
+            Interpreted as: <span className="font-medium text-brand">{resolvedQuestion}</span>
+          </p>
+        )}
       </div>
     </section>
   );

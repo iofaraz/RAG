@@ -187,3 +187,99 @@ def test_general_explanation_is_not_fabricated_from_food_measurements(r):
     res = r.retrieve("What is dietary fiber?")
     assert res["intent"] == "general_explanation"
     assert res["results"] == []
+
+
+# ---------------------------------------------------------------- categories from the real USDA tables
+def test_wweia_resolver_accepts_the_real_usda_column_names(tmp_path):
+    (tmp_path / "survey_fndds_food.csv").write_text(
+        '"fdc_id","food_code","wweia_category_code","start_date","end_date"\n"2","1000","1004","2021-01-01","2023-12-31"\n')
+    (tmp_path / "wweia_food_category.csv").write_text(
+        '"wweia_food_category","wweia_food_category_description"\n"1004","Milk, reduced fat"\n')
+    df = pd.DataFrame({"fdc_id": [2], "food_name": ["Milk, 2%"], "data_type": ["survey_fndds_food"]})
+    assert resolve_categories(df, tmp_path)[2] == ("Milk, reduced fat", SRC_WWEIA)
+
+
+def test_sr_food_group_from_ndb_number(tmp_path):
+    from graph.category_resolver import SRC_SR_GROUP
+    (tmp_path / "sr_legacy_food.csv").write_text('"fdc_id","NDB_number"\n"1","15076"\n"2","1001"\n"3","43212"\n')
+    df = pd.DataFrame({"fdc_id": [1, 2, 3], "food_name": ["Fish, salmon, raw", "Butter, salted", "Dressing, x"],
+                       "data_type": ["sr_legacy_food"] * 3})
+    m = resolve_categories(df, tmp_path)
+    assert m[1] == ("Finfish and Shellfish Products", SRC_SR_GROUP)
+    assert m[2] == ("Dairy and Egg Products", SRC_SR_GROUP)
+    assert m[3] == ("Dressing", SRC_NAME_PREFIX)          # mixed prefix 43xxx is not guessed
+
+
+def test_real_raw_tables_give_usda_categories_to_most_foods(df):
+    m = resolve_categories(df, schema.RAW_DIR)
+    if not (schema.RAW_DIR / "sr_legacy_food.csv").exists():
+        pytest.skip("raw USDA tables not present")
+    usda = sum(1 for _, src in m.values() if src != SRC_NAME_PREFIX)
+    assert usda / len(df) > 0.9
+
+
+@pytest.fixture(scope="module")
+def real_r(df):
+    return FakeRetriever(df, schema.RAW_DIR)
+
+
+def test_everyday_category_words_map_to_usda_groups(real_r):
+    res = real_r.retrieve("What foods are in the fish category?")
+    assert res["intent"] == "category_foods"
+    assert "Finfish and Shellfish Products" in res["entities"]["categories"]
+    assert res["results"]
+
+
+def test_sr_legacy_food_category_comes_from_usda(real_r):
+    res = real_r.retrieve("What category does salmon atlantic wild raw belong to?")
+    assert res["intent"] == "food_category" and res["results"]
+    sr = [r for r in res["results"] if r["fdc_id"] in set(real_r.df[real_r.df.data_type == "sr_legacy_food"].fdc_id)]
+    assert sr and all(r["category"] == "Finfish and Shellfish Products" for r in sr)
+
+
+def test_rankings_put_everyday_foods_before_specialised_products(r):
+    from graph.graph_retriever import SPECIALTY_PRODUCT_PATTERN
+    res = r.retrieve("Which foods are rich in calcium?")
+    assert res["intent"] == "nutrient_foods" and len(res["results"]) == 10
+    assert not any(SPECIALTY_PRODUCT_PATTERN.search(x["food"]) for x in res["results"])
+    raw = r.retrieve("Which foods contain the most calcium, including supplements?")
+    assert any(SPECIALTY_PRODUCT_PATTERN.search(x["food"]) for x in raw["results"])
+
+
+def test_low_is_not_mistaken_for_a_food(r):
+    res = r.retrieve("foods low in sodium and high in protein")
+    assert res["intent"] == "nutrient_foods"
+    assert {x["nutrient_key"] for x in res["results"]} == {"sodium", "protein"}
+
+
+@pytest.mark.parametrize("q", [
+    "best foods for iron deficiency",
+    "what should someone with low iron eat",
+    "foods to boost calcium intake",
+])
+def test_condition_words_are_not_food_names(r, q):
+    res = r.retrieve(q)
+    assert res["intent"] == "nutrient_foods" and res["results"], res["notes"]
+    assert res["confidence"] == "high"
+
+
+@pytest.mark.parametrize(("query", "expected"), [
+    ("Compare salmon and chicken", ["Fish, salmon, raw", "Chicken, ground, raw"]),
+    ("Compare eggs and lentils for protein", ["Egg, whole, raw, fresh", "Lentils, raw"]),
+    ("Compare apple and banana", ["Apples, raw, without skin", "Bananas, raw"]),
+])
+def test_comparison_picks_plain_records_with_values(real_r, query, expected):
+    res = real_r.retrieve(query)
+    assert [f["name"] for f in res["entities"]["foods"]] == expected
+    keys = res["entities"]["nutrients"]
+    assert len(res["results"]) == len(keys) * len(expected)      # every value recorded
+
+
+def test_rankings_put_dry_products_after_everyday_foods(real_r):
+    res = real_r.retrieve("Which foods are rich in calcium?")
+    assert not any(" dry" in x["food"].lower() for x in res["results"])
+
+
+def test_food_category_prefers_usda_over_name_guess(real_r):
+    res = real_r.retrieve("What category does broccoli belong to?")
+    assert res["results"] and all(r["category_source"] != SRC_NAME_PREFIX for r in res["results"])

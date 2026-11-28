@@ -13,48 +13,50 @@ export default function Header() {
               viewBox="0 0 512 512"
               width="100%"
               height="100%"
+              aria-hidden="true"
+              focusable="false"
             >
               <defs>
-                <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#0f172a" />
-                  <stop offset="100%" stop-color="#1e293b" />
+                <linearGradient id="nx-bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#0f172a" />
+                  <stop offset="100%" stopColor="#1e293b" />
                 </linearGradient>
 
                 <linearGradient
-                  id="leafGrad"
+                  id="nx-leafGrad"
                   x1="0%"
                   y1="0%"
                   x2="100%"
                   y2="100%"
                 >
-                  <stop offset="0%" stop-color="#4ade80" />
-                  <stop offset="100%" stop-color="#16a34a" />
+                  <stop offset="0%" stopColor="#4ade80" />
+                  <stop offset="100%" stopColor="#16a34a" />
                 </linearGradient>
 
                 <linearGradient
-                  id="dataGrad"
+                  id="nx-dataGrad"
                   x1="0%"
                   y1="0%"
                   x2="100%"
                   y2="100%"
                 >
-                  <stop offset="0%" stop-color="#38bdf8" />
-                  <stop offset="100%" stop-color="#0d9488" />
+                  <stop offset="0%" stopColor="#38bdf8" />
+                  <stop offset="100%" stopColor="#0d9488" />
                 </linearGradient>
 
-                <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+                <filter id="nx-glow" x="-20%" y="-20%" width="140%" height="140%">
                   <feGaussianBlur stdDeviation="6" result="blur" />
                   <feComposite in="SourceGraphic" in2="blur" operator="over" />
                 </filter>
               </defs>
 
-              <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+              <rect width="512" height="512" rx="112" fill="url(#nx-bgGrad)" />
 
               <g
-                stroke="url(#dataGrad)"
-                stroke-width="4"
+                stroke="url(#nx-dataGrad)"
+                strokeWidth="4"
                 opacity="0.4"
-                stroke-dasharray="6,6"
+                strokeDasharray="6,6"
               >
                 <line x1="256" y1="230" x2="150" y2="150" />
                 <line x1="256" y1="230" x2="362" y2="150" />
@@ -63,7 +65,7 @@ export default function Header() {
                 <line x1="150" y1="150" x2="362" y2="150" />
               </g>
 
-              <g fill="#38bdf8" filter="url(#glow)">
+              <g fill="#38bdf8" filter="url(#nx-glow)">
                 <circle cx="150" cy="150" r="10" />
                 <circle cx="362" cy="150" r="10" />
                 <circle cx="130" cy="330" r="8" />
@@ -73,44 +75,44 @@ export default function Header() {
               <path
                 d="M 120 256 A 136 136 0 0 1 392 256"
                 fill="none"
-                stroke="url(#dataGrad)"
-                stroke-width="6"
-                stroke-linecap="round"
-                stroke-dasharray="12 12"
+                stroke="url(#nx-dataGrad)"
+                strokeWidth="6"
+                strokeLinecap="round"
+                strokeDasharray="12 12"
               />
 
               <g transform="translate(0, 10)">
                 <path
                   d="M 256 120 C 350 120 380 220 350 320 C 310 370 256 390 256 390 C 256 390 256 260 256 120 Z"
-                  fill="url(#leafGrad)"
+                  fill="url(#nx-leafGrad)"
                 />
 
                 <path
                   d="M 256 120 C 162 120 132 220 162 320 C 202 370 256 390 256 390 C 256 390 256 260 256 120 Z"
-                  fill="url(#leafGrad)"
+                  fill="url(#nx-leafGrad)"
                   opacity="0.8"
                 />
 
                 <path
                   d="M 256 390 L 256 200"
                   stroke="#ffffff"
-                  stroke-width="8"
-                  stroke-linecap="round"
+                  strokeWidth="8"
+                  strokeLinecap="round"
                   opacity="0.9"
                 />
 
                 <path
                   d="M 256 310 L 295 280 M 256 270 L 305 235 M 256 230 L 285 200"
                   stroke="#ffffff"
-                  stroke-width="5"
-                  stroke-linecap="round"
+                  strokeWidth="5"
+                  strokeLinecap="round"
                   opacity="0.8"
                 />
                 <path
                   d="M 256 290 L 220 265 M 256 250 L 210 220"
                   stroke="#ffffff"
-                  stroke-width="5"
-                  stroke-linecap="round"
+                  strokeWidth="5"
+                  strokeLinecap="round"
                   opacity="0.8"
                 />
 
@@ -119,7 +121,7 @@ export default function Header() {
                   cy="200"
                   r="7"
                   fill="#ffffff"
-                  filter="url(#glow)"
+                  filter="url(#nx-glow)"
                 />
                 <circle cx="295" cy="280" r="5" fill="#ffffff" />
                 <circle cx="305" cy="235" r="5" fill="#ffffff" />
@@ -129,9 +131,9 @@ export default function Header() {
               <path
                 d="M 310 320 L 370 380"
                 stroke="#4ade80"
-                stroke-width="14"
-                stroke-linecap="round"
-                filter="url(#glow)"
+                strokeWidth="14"
+                strokeLinecap="round"
+                filter="url(#nx-glow)"
               />
               <circle
                 cx="290"
@@ -139,9 +141,9 @@ export default function Header() {
                 r="45"
                 fill="none"
                 stroke="#4ade80"
-                stroke-width="8"
+                strokeWidth="8"
                 opacity="0.9"
-                filter="url(#glow)"
+                filter="url(#nx-glow)"
               />
             </svg>
           </span>

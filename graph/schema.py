@@ -108,10 +108,20 @@ class Neo4jSettings:
 
 
 def get_driver():
-    """Return a verified neo4j.Driver (caller closes it). Returns (driver, settings)."""
+    """Return (driver, settings) with a verified neo4j.Driver; the caller closes it."""
     from neo4j import GraphDatabase
 
     settings = Neo4jSettings.from_env()
-    driver = GraphDatabase.driver(settings.uri, auth=(settings.user, settings.password))
-    driver.verify_connectivity()
+    timeout = float(os.getenv("NEO4J_CONNECTION_TIMEOUT_SECONDS", "5"))
+    driver = GraphDatabase.driver(
+        settings.uri,
+        auth=(settings.user, settings.password),
+        connection_timeout=timeout,
+        connection_acquisition_timeout=timeout,
+    )
+    try:
+        driver.verify_connectivity()
+    except Exception:
+        driver.close()
+        raise
     return driver, settings

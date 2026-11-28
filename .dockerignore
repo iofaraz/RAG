@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+frontend/
+data/raw/
+data/rag_documents/
+**/__pycache__/
+.pytest_cache/
+pytest_tmp/
+.git/
+.vscode/

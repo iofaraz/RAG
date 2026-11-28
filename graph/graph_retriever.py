@@ -29,11 +29,16 @@ confidence: "high"  = intent understood and every entity resolved in the graph
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sys
+import threading
+import time
 
 from . import schema
 from .seed_knowledge import GOALS
+
+log = logging.getLogger(__name__)
 
 # ------------------------------------------------------------------ vocabulary
 STOPWORDS = set("""
@@ -48,6 +53,10 @@ associated association support supports supporting help helps related relate rel
 eat eating meal meals diet that these those there their them
 compare comparison versus vs both provide provides containing which good sources for everyday foods
 top rank ranked ranking first second third fourth fifth five six seven eight nine ten
+low lower lowest less least highest lot lots very quantity quantities amount levels
+including include includes also even product products supplement supplements
+deficiency deficiencies deficient deficit lack lacking shortage boost boosting increase increasing improve improving raise
+intake needs need needed someone people person adults adult kids children my your daily healthy health
 """.split())
 
 FOOD_WORDS = {"food", "foods", "eat", "eating", "meal", "meals", "diet"}
@@ -70,6 +79,33 @@ def _build_alias_map(pairs):
 
 NUTRIENT_ALIASES = _build_alias_map((n.key, n.aliases) for n in schema.NUTRIENTS)
 GOAL_ALIASES = _build_alias_map((g[0], g[3]) for g in GOALS)
+
+# Everyday words for the USDA SR food groups, used only in explicit
+# "foods in the X category" questions. A word maps to a group only if that
+# group exists in the graph.
+CATEGORY_ALIASES = {
+    "fish": "Finfish and Shellfish Products", "seafood": "Finfish and Shellfish Products",
+    "shellfish": "Finfish and Shellfish Products",
+    "dairy": "Dairy and Egg Products", "egg": "Dairy and Egg Products", "eggs": "Dairy and Egg Products",
+    "beef": "Beef Products", "pork": "Pork Products", "poultry": "Poultry Products",
+    "vegetable": "Vegetables and Vegetable Products", "vegetables": "Vegetables and Vegetable Products",
+    "fruit": "Fruits and Fruit Juices", "fruits": "Fruits and Fruit Juices",
+    "legume": "Legumes and Legume Products", "legumes": "Legumes and Legume Products",
+    "beans": "Legumes and Legume Products",
+    "nuts": "Nut and Seed Products", "seeds": "Nut and Seed Products",
+    "cereal": "Breakfast Cereals", "cereals": "Breakfast Cereals",
+    "grains": "Cereal Grains and Pasta", "grain": "Cereal Grains and Pasta", "pasta": "Cereal Grains and Pasta",
+    "sweets": "Sweets", "snacks": "Snacks", "drinks": "Beverages", "beverages": "Beverages",
+    "spices": "Spices and Herbs", "herbs": "Spices and Herbs",
+    "baked goods": "Baked Products", "baked": "Baked Products", "bakery": "Baked Products",
+    "fats": "Fats and Oils", "oils": "Fats and Oils",
+    "soups": "Soups, Sauces, and Gravies", "sauces": "Soups, Sauces, and Gravies",
+    "baby food": "Baby Foods", "baby foods": "Baby Foods", "fast food": "Fast Foods",
+    "lamb": "Lamb, Veal, and Game Products", "veal": "Lamb, Veal, and Game Products",
+    "game": "Lamb, Veal, and Game Products",
+    "sausages": "Sausages and Luncheon Meats", "luncheon meats": "Sausages and Luncheon Meats",
+    "restaurant": "Restaurant Foods",
+}
 
 
 def _extract_aliases(text: str, alias_map: dict[str, str]):
@@ -234,6 +270,30 @@ RETURN g.name AS goal, g.key AS goal_key,
 ORDER BY g.name, n.sort_order, t.amount DESC
 """
 
+# Records that are ingredients, supplements or concentrates rather than foods
+# people eat as-is. Ranked after everyday foods (never removed).
+SPECIALTY_PRODUCT_PATTERN = re.compile(
+    r"\b(powder|powdered|isolate|supplement|dried|dehydrated|extract|formula|concentrate|seasoning|spices?|"
+    r"baking|leavening|candy|candies|infant|baby ?foods?|babyfood|protein bar|rennin|tablets?|drink mix|"
+    r"whey|cottonseed|sisymbrium|gelatin|meal replacement|fortified|formulated|toddler|baby|snack bar|nutrition bar|"
+    r"dry|not reconstituted|uncooked|unprepared)\b",
+    re.I,
+)
+
+
+# Choosing one record to stand for "salmon" or "milk" in a comparison.
+COMPARISON_CANDIDATES = 60
+GROUP_WORDS = {"fish", "beverage", "cereal", "snack", "spice", "nut", "seed", "vegetable", "fruit",
+               "game meat", "mollusk", "crustacean", "cheese", "pork", "lamb", "veal"}
+PLAIN_FORM_PATTERN = re.compile(r"\b(raw|plain|whole|fresh|fluid)\b", re.I)
+PREPARED_FORM_PATTERN = re.compile(
+    r"\b(with|skin|breaded|batter|fried|canned|babyfood|liver|giblets|heart|gizzard|neck|back|wing|"
+    r"stuffed|sauce|fast food|restaurant|frozen|prepared|mix|flavored|imitation|sheep|goat|buffalo|"
+    r"human|nuggets|salad|sandwich|cake|souffle|bar|crackers|buttermilk|low sodium|smoked|cured)\b",
+    re.I,
+)
+
+
 # ------------------------------------------------------------------ retriever
 class GraphRetriever:
     """Holds one Neo4j driver. Create once, reuse (e.g. at FastAPI start-up)."""
@@ -287,7 +347,9 @@ class GraphRetriever:
     # ---- query understanding ----
     def _extract_category_names(self, text: str):
         found = []
-        for name in sorted(self.category_names(), key=len, reverse=True):
+        names = set(self.category_names())
+        original = text
+        for name in sorted(names, key=len, reverse=True):
             variants = {_norm(name)}
             if name.lower().endswith(" products"):
                 variants.add(_norm(name[: -len(" products")]))
@@ -297,6 +359,13 @@ class GraphRetriever:
                     found.append(name)
                     text = pat.sub(" ", text)
                     break
+        for alias in sorted(CATEGORY_ALIASES, key=len, reverse=True):
+            name = CATEGORY_ALIASES[alias]
+            pat = re.compile(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])")
+            if name in names and pat.search(original):
+                if name not in found:
+                    found.append(name)
+                text = pat.sub(" ", text)
         return " ".join(text.split()), found
 
     # ---- public entry point ----
@@ -311,6 +380,7 @@ class GraphRetriever:
             return out
 
         limit = requested_limit(query, limit)
+        self._ranking_limit = limit
 
         text = _norm(query)
         if re.search(r"\b(why is|why are|difference between|explain)\b", text) or re.fullmatch(
@@ -371,21 +441,20 @@ class GraphRetriever:
         if len(phrases) < 2:
             out["notes"].append("Name at least two foods to compare.")
             return out
+        keys = nutrient_keys or ["calories", "protein", "carbohydrates", "fat", "fiber"]
         foods = []
         for phrase in phrases[:5]:
-            total, matches = self.find_foods(phrase.split(), 5)
+            total, matches = self.find_foods(phrase.split(), COMPARISON_CANDIDATES)
             if not matches:
                 out["notes"].append(f"No food in the graph matches '{phrase}'.")
                 continue
-            # Prefer USDA core records, then the closest named match.
-            selected = matches[0]
+            selected = self._representative_food(phrase, matches, keys)
             foods.append({**selected, "query_term": phrase, "match_count": total})
             if total > 1:
                 out["notes"].append(f"'{phrase}' matches multiple USDA foods; using '{selected['name']}'.")
         out["entities"]["foods"] = foods
         if len(foods) < 2:
             return self._finish(out)
-        keys = nutrient_keys or ["calories", "protein", "carbohydrates", "fat", "fiber"]
         rows = self.food_nutrients([f["fdc_id"] for f in foods], keys, include_zero=True)
         order = {f["fdc_id"]: i for i, f in enumerate(foods)}
         rows.sort(key=lambda r: (order[r["fdc_id"]], r["nutrient_key"]))
@@ -395,6 +464,40 @@ class GraphRetriever:
             out["notes"].append("No shared nutrient values are recorded for these foods.")
         out["notes"].append("USDA nutrient values are reported per 100 g; missing values are unavailable, not zero.")
         return self._finish(out)
+
+    def _representative_food(self, phrase, candidates, keys):
+        """Pick the record that best stands for a plain food name in a comparison:
+        values recorded for the compared nutrients, not a specialised product,
+        the name itself rather than a dish containing it, a plain/raw form,
+        then the shortest name."""
+        coverage = {}
+        for row in self.food_nutrients([c["fdc_id"] for c in candidates], keys, include_zero=True):
+            coverage[row["fdc_id"]] = coverage.get(row["fdc_id"], 0) + 1
+        term = " ".join(_singular(w) for w in _norm(phrase).split())
+
+        def position(name):
+            chunks = [" ".join(_singular(w) for w in _norm(c).split()) for c in name.split(",")]
+            if chunks and chunks[0] == term:
+                # "Milk, buttermilk, ..." is buttermilk, not plain milk.
+                if len(chunks) > 1 and term in chunks[1] and chunks[1] != term:
+                    return 1
+                return 0
+            if len(chunks) > 1 and chunks[1] == term:
+                return 0 if chunks[0] in GROUP_WORDS else 1
+            return 2
+
+        def score(food):
+            name = food["name"].lower()
+            return (
+                -coverage.get(food["fdc_id"], 0),
+                bool(SPECIALTY_PRODUCT_PATTERN.search(name)),
+                position(name),
+                -len(PLAIN_FORM_PATTERN.findall(name)),
+                len(PREPARED_FORM_PATTERN.findall(name)),
+                len(name),
+            )
+
+        return min(candidates, key=score)
 
     # ---- intent handlers ----
     def _resolve_foods(self, out, tokens, max_foods):
@@ -418,6 +521,15 @@ class GraphRetriever:
     def _food_nutrients(self, out, tokens, nutrient_keys, max_foods, intent):
         out["intent"] = intent
         total, foods = self._resolve_foods(out, tokens, max_foods)
+        asks_for_foods = bool(set(_norm(out["query"]).split()) & FOOD_WORDS)
+        if not foods and nutrient_keys and asks_for_foods:
+            # "foods for iron deficiency": the question asks for foods and the
+            # leftover words are not a food, so answer the nutrient question.
+            # "protein in unicorn steak" names a food and still returns nothing.
+            out["notes"] = [n for n in out["notes"] if not n.startswith("No food in the graph matches")]
+            out["notes"].append(f"No food is named '{' '.join(tokens)}'; ranking foods by nutrient instead.")
+            out["entities"]["food_term"] = None
+            return self._nutrient_foods(out, nutrient_keys, self._ranking_limit)
         if not foods:
             return out
         rows = self.food_nutrients([f["fdc_id"] for f in foods], nutrient_keys)
@@ -431,9 +543,14 @@ class GraphRetriever:
     def _nutrient_foods(self, out, nutrient_keys, limit):
         out["intent"] = "nutrient_foods"
         query_text = _norm(out["query"])
-        recommend = bool(re.search(r"\b(good sources?|rich|useful sources?|recommend|suggest|everyday)\b", query_text))
-        specialized_requested = bool(re.search(r"\b(powder|isolate|supplement|dried|extract|formula|concentrate)\b", query_text))
-        specialty_pattern = re.compile(r"\b(powder|isolate|supplement|dried|extract|formula|concentrate|seasoning|spice|baking|candy|infant|baby food|protein bar)\b", re.I)
+        specialized_requested = bool(re.search(
+            r"\b(powders?|isolates?|supplements?|dried|extracts?|formula|concentrates?|any products?|all products?|including supplements)\b",
+            query_text))
+        # Everyday foods first unless the user asks for specialised products:
+        # per-100 g rankings are otherwise dominated by powders, tablets and
+        # isolates. Specialised records are kept after the everyday ones.
+        recommend = not specialized_requested
+        specialty_pattern = SPECIALTY_PRODUCT_PATTERN
         low_keys = {
             key for alias, key in NUTRIENT_ALIASES.items()
             if re.search(rf"\blow\s+(?:in\s+)?{re.escape(alias)}\b", query_text)
@@ -452,9 +569,9 @@ class GraphRetriever:
             ) for food_id in common_ids}
             food_names = {food_id: by_food[nutrient_keys[0]][food_id]["food"] for food_id in common_ids}
             ordered_ids = sorted(common_ids, key=lambda food_id: (-scores[food_id], food_names.get(food_id, "")))
-            if recommend and not specialized_requested:
-                ordinary_ids = [food_id for food_id in ordered_ids if not specialty_pattern.search(food_names.get(food_id, ""))]
-                ordered_ids = (ordinary_ids + [food_id for food_id in ordered_ids if food_id not in ordinary_ids])[:limit]
+            if recommend:
+                special = {food_id for food_id in ordered_ids if specialty_pattern.search(food_names.get(food_id, ""))}
+                ordered_ids = ([i for i in ordered_ids if i not in special] + [i for i in ordered_ids if i in special])[:limit]
             else:
                 ordered_ids = ordered_ids[:limit]
             out["results"] = [
@@ -465,11 +582,12 @@ class GraphRetriever:
             return self._finish(out)
         for key in nutrient_keys:
             candidates = self.nutrient_foods(key, 50000 if recommend else limit, ascending=key in low_keys)
-            if recommend and not specialized_requested:
-                ordinary = [r for r in candidates if not specialty_pattern.search(r.get("food", ""))]
-                candidates = (ordinary + [r for r in candidates if r not in ordinary])[:limit]
+            if recommend:
+                is_special = [bool(specialty_pattern.search(r.get("food", ""))) for r in candidates]
+                ordinary = [r for r, special in zip(candidates, is_special) if not special]
+                candidates = (ordinary + [r for r, special in zip(candidates, is_special) if special])[:limit]
             out["results"].extend({**r, "relationship": "CONTAINS"} for r in candidates[:limit])
-        if recommend and not specialized_requested:
+        if recommend:
             out["notes"].append("Recommendations prioritize common food forms, then nutrient amount; specialized and concentrated products are retained when fewer common records are available.")
         else:
             out["notes"].append("Ranked by nutrient amount per 100 g across USDA foods in the graph.")
@@ -481,6 +599,10 @@ class GraphRetriever:
         if not foods:
             return out
         rows = self.food_categories([f["fdc_id"] for f in foods])
+        # Prefer USDA categories: name-prefix guesses are shown only when the
+        # matched foods have nothing better.
+        if any(r.get("category_source") != "derived_name_prefix" for r in rows):
+            rows = [r for r in rows if r.get("category_source") != "derived_name_prefix"]
         order = {f["fdc_id"]: i for i, f in enumerate(foods)}
         rows.sort(key=lambda r: order[r["fdc_id"]])
         out["results"] = [{**r, "relationship": "BELONGS_TO"} for r in rows]
@@ -516,38 +638,76 @@ class GraphRetriever:
 def format_for_llm(result: dict, max_rows: int = 25) -> str:
     """Compact plain-text rendering of a result, for pasting into an LLM prompt
     next to the RAG context."""
-    if not result["results"]:
+    rows = result.get("results") or []
+    if not rows:
         return ""
-    lines = [f"[Knowledge graph | {result['intent']}]"]
-    for r in result["results"][:max_rows]:
+
+    def amount(r):
+        value = r.get("amount")
+        text = f"{value:g}" if isinstance(value, (int, float)) else str(value)
+        return " ".join(f"{text} {r.get('unit') or ''} {r.get('nutrient') or ''}".split())
+
+    lines = [f"[Knowledge graph | {result.get('intent', 'unknown')}]"]
+    for r in rows[:max_rows]:
         rel = r.get("relationship")
         if rel == "SUPPORTS":
-            lines.append(f"- {r['nutrient']} supports {r['goal']} (curated: {r['basis']})")
+            lines.append(f"- {r.get('nutrient')} supports {r.get('goal')} (curated: {r.get('basis')})")
         elif rel == "BELONGS_TO" and "category" in r:
             lines.append(f"- {r.get('food', '')} belongs to category '{r['category']}'".replace("-  ", "- "))
         elif "goal" in r:
-            lines.append(f"- {r['food']}: {r['amount']:g} {r['unit']} {r['nutrient']} per 100 g (supports {r['goal']})")
+            lines.append(f"- {r.get('food')}: {amount(r)} per 100 g (supports {r['goal']}; curated link)")
         else:
-            lines.append(f"- {r['food']}: {r['amount']:g} {r['unit']} {r['nutrient']} per 100 g (USDA)")
+            lines.append(f"- {r.get('food')}: {amount(r)} per 100 g (USDA)")
+    if len(rows) > max_rows:
+        lines.append(f"- ... {len(rows) - max_rows} more rows not shown")
     return "\n".join(lines)
 
 
+class GraphUnavailable(RuntimeError):
+    """Neo4j could not be reached recently; retrieval is skipped until the retry delay passes."""
+
+
+# After a failed connection, wait this long before trying again, so a missing
+# or stopped Neo4j does not add a connection timeout to every request.
+CONNECT_RETRY_SECONDS = 30
+
 _default: GraphRetriever | None = None
+_default_lock = threading.Lock()
+_last_connect_failure: float | None = None
+
+
+def get_graph_retriever() -> GraphRetriever:
+    """Return the shared retriever, connecting on first use (thread-safe)."""
+    global _default, _last_connect_failure
+    if _default is not None:
+        return _default
+    with _default_lock:
+        if _default is not None:
+            return _default
+        if _last_connect_failure is not None and time.monotonic() - _last_connect_failure < CONNECT_RETRY_SECONDS:
+            raise GraphUnavailable("Neo4j was unreachable recently; skipping graph retrieval.")
+        try:
+            _default = GraphRetriever()
+        except Exception as exc:
+            _last_connect_failure = time.monotonic()
+            log.warning("Neo4j connection failed (%s); retrying in %ss", type(exc).__name__, CONNECT_RETRY_SECONDS)
+            raise GraphUnavailable("Neo4j is not available.") from exc
+        _last_connect_failure = None
+        return _default
 
 
 def retrieve_from_graph(query: str, **kwargs) -> dict:
     """Module-level convenience. Lazily opens one shared connection."""
-    global _default
-    if _default is None:
-        _default = GraphRetriever()
-    return _default.retrieve(query, **kwargs)
+    return get_graph_retriever().retrieve(query, **kwargs)
 
 
 def close_graph() -> None:
-    global _default
-    if _default is not None:
-        _default.close()
-        _default = None
+    global _default, _last_connect_failure
+    with _default_lock:
+        if _default is not None:
+            _default.close()
+            _default = None
+        _last_connect_failure = None
 
 
 if __name__ == "__main__":

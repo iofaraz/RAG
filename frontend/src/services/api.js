@@ -1,29 +1,70 @@
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "");
-const NUTRIENT_KEYS = {
-  calories: "calories_kcal", protein: "protein_g", carbohydrates: "carbs_g",
-  fat: "fat_g", fiber: "fiber_g", sodium: "sodium_mg", calcium: "calcium_mg",
-  iron: "iron_mg", vitamin_c: "vitamin_c_mg",
-};
+import { normalizeNutrientKey } from "@/lib/utils";
 
-/** Send a nutrition question to the FastAPI backend. */
-export async function askQuestion(question) {
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "");
+// Slightly longer than the backend's own deadline (25 s) so its error wins.
+const REQUEST_TIMEOUT_MS = 35000;
+export const MAX_QUESTION_LENGTH = 500;
+const ANSWER_SOURCES = new Set(["database", "llm", "retrieved_facts", "none"]);
+
+function normalizeSource(source, index) {
+  const nutrition = {};
+  for (const [key, value] of Object.entries(source?.nutrition ?? {})) {
+    const number = Number(value);
+    if (value !== null && value !== "" && Number.isFinite(number)) {
+      nutrition[normalizeNutrientKey(key)] = number;
+    }
+  }
+  const foodId = source?.food_id ?? null;
+  return {
+    // Stable React key; never shown to the user as an ID.
+    key: foodId != null ? `food-${foodId}` : `source-${index}-${source?.name ?? ""}`,
+    food_id: foodId,
+    food_name: source?.name ?? "Nutrition source",
+    food_type: source?.food_type ?? null,
+    nutrition,
+    detail: source?.detail ?? null,
+    score: typeof source?.score === "number" ? source.score : null,
+    basis: source?.basis ?? null,
+    source: source?.source ?? null,
+  };
+}
+
+/**
+ * Send a nutrition question to the FastAPI backend.
+ * `history` = earlier questions in this conversation (oldest first), used by
+ * the backend only to resolve short follow-ups such as "What about iron?".
+ */
+export async function askQuestion(question, history = []) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let response;
 
   try {
     response = await fetch(`${API_BASE_URL}/api/query`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: question }),
+      body: JSON.stringify({ query: question, history: history.slice(-5) }),
+      signal: controller.signal,
     });
-  } catch {
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      throw new Error("The nutrition service took too long to respond. Please try again.");
+    }
     throw new Error("The nutrition service is unavailable. Check your connection and try again.");
+  } finally {
+    clearTimeout(timer);
   }
 
   if (!response.ok) {
+    if (response.status === 504) {
+      throw new Error("The answer took too long to prepare. Please try again.");
+    }
     if (response.status >= 500) {
       throw new Error("The nutrition service is temporarily unavailable. Please try again shortly.");
     }
-
+    if (response.status === 422) {
+      throw new Error(`Please enter a question of 1 to ${MAX_QUESTION_LENGTH} characters.`);
+    }
     throw new Error("We couldn't process that question. Please check it and try again.");
   }
 
@@ -36,19 +77,10 @@ export async function askQuestion(question) {
 
   return {
     question: data.query ?? question,
+    resolvedQuestion: typeof data.resolved_query === "string" && data.resolved_query ? data.resolved_query : null,
     answer: typeof data.answer === "string" ? data.answer : "",
-    sources: Array.isArray(data.sources)
-      ? data.sources.map((source, index) => ({
-          food_id: source.food_id ?? `${source.name ?? "source"}-${index}`,
-          food_name: source.name ?? "Nutrition source",
-          food_type: source.food_type ?? null,
-          nutrition: Object.fromEntries(Object.entries(source.nutrition ?? {}).map(([key, value]) => [NUTRIENT_KEYS[key] ?? key, value])),
-          detail: source.detail ?? null,
-          score: source.score ?? null,
-          basis: source.basis ?? null,
-          source: source.source ?? null,
-        }))
-      : [],
-    warnings: Array.isArray(data.warnings) ? data.warnings : [],
+    answerSource: ANSWER_SOURCES.has(data.answer_source) ? data.answer_source : "llm",
+    sources: Array.isArray(data.sources) ? data.sources.map(normalizeSource) : [],
+    warnings: Array.isArray(data.warnings) ? data.warnings.filter((w) => typeof w === "string") : [],
   };
 }

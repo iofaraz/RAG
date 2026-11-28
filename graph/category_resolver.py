@@ -5,12 +5,17 @@ food_nutrition_clean.csv has NO category column, so categories come from the
 raw USDA tables, in this order of trust:
 
   1. usda_food_category : food.csv.food_category_id -> food_category.csv
-                          (SR Legacy / Foundation foods)
-  2. usda_wweia         : survey_fndds_food.csv -> wweia_food_category.csv
+                          (SR Legacy / Foundation foods; only if food.csv is present)
+  2. usda_sr_food_group : sr_legacy_food.csv NDB_number -> USDA SR food group.
+                          SR Legacy NDB numbers start with their food-group code
+                          (01xxx Dairy and Egg Products, 15xxx Finfish and
+                          Shellfish Products, ...). Prefixes that USDA used for
+                          mixed groups (42xxx, 43xxx, ...) are not mapped.
+  3. usda_wweia         : survey_fndds_food.csv -> wweia_food_category.csv
                           (FNDDS survey foods)
-  3. derived_name_prefix: first comma-separated chunk of the food name
+  4. derived_name_prefix: first comma-separated chunk of the food name
                           ("Fish, salmon, raw" -> "Fish"). A heuristic, used only
-                          when 1 and 2 give nothing. Always labelled as such.
+                          when 1-3 give nothing. Always labelled as such.
 
 Every BELONGS_TO relationship stores its `category_source`, so the retriever
 (and your demo) can always say where a category came from.
@@ -31,7 +36,24 @@ import pandas as pd
 log = logging.getLogger(__name__)
 
 SRC_FOOD_CATEGORY = "usda_food_category"
+SRC_SR_GROUP = "usda_sr_food_group"
 SRC_WWEIA = "usda_wweia"
+
+# USDA SR Legacy food groups, keyed by the leading digits of the NDB number.
+# 01-36 are USDA's FdGrp codes; 23/27/28/31/32/33 are prefixes later SR
+# releases used for additional foods of an existing group.
+SR_FOOD_GROUPS = {
+    1: "Dairy and Egg Products", 2: "Spices and Herbs", 3: "Baby Foods", 4: "Fats and Oils",
+    5: "Poultry Products", 6: "Soups, Sauces, and Gravies", 7: "Sausages and Luncheon Meats",
+    8: "Breakfast Cereals", 9: "Fruits and Fruit Juices", 10: "Pork Products",
+    11: "Vegetables and Vegetable Products", 12: "Nut and Seed Products", 13: "Beef Products",
+    14: "Beverages", 15: "Finfish and Shellfish Products", 16: "Legumes and Legume Products",
+    17: "Lamb, Veal, and Game Products", 18: "Baked Products", 19: "Sweets",
+    20: "Cereal Grains and Pasta", 21: "Fast Foods", 22: "Meals, Entrees, and Side Dishes",
+    25: "Snacks", 35: "American Indian/Alaska Native Foods", 36: "Restaurant Foods",
+    23: "Beef Products", 27: "Soups, Sauces, and Gravies", 28: "Baked Products",
+    31: "Vegetables and Vegetable Products", 32: "Meals, Entrees, and Side Dishes", 33: "Baby Foods",
+}
 SRC_NAME_PREFIX = "derived_name_prefix"
 
 
@@ -79,6 +101,27 @@ def _usda_food_categories(raw_dir: Path, wanted: set[str]) -> dict[int, str]:
     return out
 
 
+def _sr_food_groups(raw_dir: Path, wanted: set[str]) -> dict[int, str]:
+    sr_p = raw_dir / "sr_legacy_food.csv"
+    if not sr_p.exists():
+        log.warning("sr_legacy_food.csv not found in %s - skipping SR food groups", raw_dir)
+        return {}
+    sr = _read(sr_p)
+    ndb_col = _find_col(sr.columns, "ndb")
+    if ndb_col is None or "fdc_id" not in sr.columns:
+        log.warning("sr_legacy_food.csv has no NDB_number column - skipping")
+        return {}
+    out = {}
+    for fdc_id, ndb in zip(sr["fdc_id"], sr[ndb_col]):
+        ndb = ndb.strip()
+        if fdc_id not in wanted or not ndb.isdigit():
+            continue
+        group = SR_FOOD_GROUPS.get(int(ndb) // 1000)
+        if group:
+            out[int(fdc_id)] = group
+    return out
+
+
 def _wweia_categories(raw_dir: Path, wanted: set[str]) -> dict[int, str]:
     sv_p, w_p = raw_dir / "survey_fndds_food.csv", raw_dir / "wweia_food_category.csv"
     if not (sv_p.exists() and w_p.exists()):
@@ -86,8 +129,10 @@ def _wweia_categories(raw_dir: Path, wanted: set[str]) -> dict[int, str]:
         return {}
     sv, w = _read(sv_p), _read(w_p)
     sv_col = _find_col(sv.columns, "wweia")
-    w_id = _find_col(w.columns, "code", "id")
     w_desc = _find_col(w.columns, "description")
+    # The code column is "wweia_food_category" in the USDA download (or
+    # "..._code"/"id" in other releases): the first non-description column.
+    w_id = _find_col([c for c in w.columns if c != w_desc], "code", "id", "wweia")
     if not (sv_col and w_id and w_desc and "fdc_id" in sv.columns):
         log.warning("Unexpected WWEIA table layout (%s / %s) - skipping", list(sv.columns), list(w.columns))
         return {}
@@ -113,6 +158,8 @@ def resolve_categories(df: pd.DataFrame, raw_dir: Path, fallback: str = "name-pr
     result: dict[int, tuple[str, str]] = {}
     for fdc_id, cat in _usda_food_categories(raw_dir, wanted).items():
         result[fdc_id] = (cat, SRC_FOOD_CATEGORY)
+    for fdc_id, cat in _sr_food_groups(raw_dir, wanted).items():
+        result.setdefault(fdc_id, (cat, SRC_SR_GROUP))
     for fdc_id, cat in _wweia_categories(raw_dir, wanted).items():
         result.setdefault(fdc_id, (cat, SRC_WWEIA))
     if fallback == "name-prefix":

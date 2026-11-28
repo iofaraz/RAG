@@ -1,5 +1,6 @@
 import Button from "@/components/ui/Button";
 import Spinner from "@/components/ui/Spinner";
+import { MAX_QUESTION_LENGTH } from "@/services/api";
 
 export default function QuestionInput({ value, onChange, onSubmit, disabled }) {
   function handleKeyDown(event) {
@@ -25,6 +26,7 @@ export default function QuestionInput({ value, onChange, onSubmit, disabled }) {
       <textarea
         id="question"
         rows={3}
+        maxLength={MAX_QUESTION_LENGTH}
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
@@ -35,6 +37,11 @@ export default function QuestionInput({ value, onChange, onSubmit, disabled }) {
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-[#fbfcf9] px-4 py-3 sm:px-5">
         <p className="text-xs text-muted">
           Enter to ask <span aria-hidden="true">·</span> Shift+Enter for a new line
+          {value.length > MAX_QUESTION_LENGTH - 100 && (
+            <span className="ml-2 tabular-nums" aria-live="polite">
+              {value.length}/{MAX_QUESTION_LENGTH}
+            </span>
+          )}
         </p>
         <Button
           type="submit"

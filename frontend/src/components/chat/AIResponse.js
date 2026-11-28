@@ -24,7 +24,28 @@ const markdownComponents = {
   a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer" className="font-medium text-brand underline decoration-accent/50 underline-offset-4 hover:text-accent-strong">{children}</a>,
 };
 
-export default function AIResponse({ answer, sourceCount }) {
+// How the backend produced the answer (QueryResponse.answer_source).
+const ANSWER_ORIGIN = {
+  database: {
+    subtitle: "Computed directly from USDA records",
+    footer: "This answer was built directly from the retrieved USDA records; values are per 100 g.",
+  },
+  llm: {
+    subtitle: "AI-generated explanation",
+    footer: "AI explanation checked against the retrieved records: any figure not found in them is rejected.",
+  },
+  retrieved_facts: {
+    subtitle: "Retrieved values",
+    footer: "The AI explanation was withheld because it mentioned values not in the records; the retrieved values are listed instead.",
+  },
+  none: {
+    subtitle: "No matching records",
+    footer: "No records in the dataset answered this question. Try naming a specific food or nutrient.",
+  },
+};
+
+export default function AIResponse({ answer, answerSource = "llm", sourceCount }) {
+  const origin = ANSWER_ORIGIN[answerSource] ?? ANSWER_ORIGIN.llm;
   return (
     <article aria-label="Assistant answer" className="overflow-hidden rounded-2xl border border-line bg-white shadow-[0_12px_38px_-30px_rgba(25,59,50,0.4)]">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-[#fbfcf8] px-5 py-4 sm:px-6">
@@ -36,7 +57,7 @@ export default function AIResponse({ answer, sourceCount }) {
           </span>
           <div>
             <SectionLabel>Nutrix answer</SectionLabel>
-            <p className="mt-0.5 text-xs text-muted">AI-generated explanation</p>
+            <p className="mt-0.5 text-xs text-muted">{origin.subtitle}</p>
           </div>
         </div>
         <span className="rounded-full border border-[#d9e8dc] bg-mint px-3 py-1.5 text-[11px] font-medium text-brand">
@@ -54,7 +75,7 @@ export default function AIResponse({ answer, sourceCount }) {
         )}
       </div>
       <p className="border-t border-line px-5 py-3 text-xs leading-5 text-muted sm:px-6">
-        Retrieved records are shown separately below and may not substantiate every statement in the explanation.
+        {origin.footer}
       </p>
     </article>
   );
